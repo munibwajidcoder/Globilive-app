@@ -68,7 +68,7 @@ class MyApp extends StatelessWidget {
         ChangeNotifierProvider(create: (_) => AgencyProvider()),
         ChangeNotifierProvider(create: (_) => ChatProvider()),
         ChangeNotifierProvider(create: (_) => AudioPlayerService()),
-        ChangeNotifierProvider(create: (_) => CallProvider()),
+        ChangeNotifierProvider(create: (context) => CallProvider(context)),
         // ChangeNotifierProvider(create: (_) => MultiGuestChatProvider()),
         // ChangeNotifierProvider(create: (_) => MultiGuestCreateRoomProvider()),
         // ChangeNotifierProvider(create: (_) => ProfileBottomSheetProvider()),

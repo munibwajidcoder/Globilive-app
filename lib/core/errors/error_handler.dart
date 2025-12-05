@@ -1,3 +1,22 @@
+// Add this utility class
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+class CallErrorHandler {
+  static void handleError(BuildContext context, dynamic error) {
+    String message = 'An error occurred';
+
+    if (error is PlatformException) {
+      message = error.message ?? 'Platform error occurred';
+    } else if (error is String) {
+      message = error;
+    }
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message), backgroundColor: Colors.red),
+    );
+  }
+}
 // import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 // import 'package:flutter/material.dart';
 

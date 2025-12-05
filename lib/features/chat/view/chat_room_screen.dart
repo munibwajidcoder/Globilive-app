@@ -1,10 +1,10 @@
 import 'dart:async';
+import 'dart:developer';
 import 'dart:io';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:emoji_picker_flutter/emoji_picker_flutter.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
-import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:globilive/core/constants/app_colors.dart';
 import 'package:globilive/core/constants/constants.dart';
@@ -16,6 +16,7 @@ import 'package:globilive/firebase_services/providers/user_manager.dart';
 import 'package:globilive/firebase_services/services/audio_player.dart';
 import 'package:globilive/firebase_services/services/fetch_token.dart';
 import 'package:globilive/routes/app_routes_names.dart';
+import 'package:globilive/widgets/custom_snackbar.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
@@ -86,43 +87,66 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     chatProvider.markMessagesAsRead(widget.chatId, user.userId!);
   }
 
-  void _startCall({required bool isVideo}) async {
+  Future<void> _initiateCall({required bool isVideo}) async {
     final callProvider = context.read<CallProvider>();
     final user = context.read<UserManager>().currentUser!;
-    final channelId = widget.chatId;
+
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) =>
+          Center(child: CircularProgressIndicator(color: Colors.transparent)),
+    );
 
     try {
-      final fetchToken = FetchToken();
-      final token = await fetchToken.fetchAgoraToken(channelId, user.userId!);
-      await callProvider.initAgora(
-        appId: dotenv.env['APP_ID'] ?? '',
-        isVideo: isVideo,
-      );
-      await callProvider.joinChannel(
-        token: token,
-        channelId: channelId,
-        context: context,
+      // Use safe reinitialization instead of prepareForNewCall
+      await callProvider.safeReinitializeEngine();
+
+      final token = await FetchToken().fetchAgoraToken(
+        widget.chatId,
+        user.userId!,
         isVideoCall: isVideo,
-        receiverID: widget.receiverId,
+      );
+
+      await callProvider.startCall(
+        context: context,
+        receiverId: widget.receiverId,
         receiverName: widget.receiverName,
         receiverProfileImage: widget.receiverProfileImage,
+        callType: isVideo ? CallType.video : CallType.audio,
+        channelId: widget.chatId,
+        token: token,
       );
+
+      // Close loading dialog
+      Navigator.pop(context);
+
       Navigator.pushNamed(
         context,
         AppRouteNames.callScreen,
         arguments: {
-          'channelId': channelId,
-          'isVideoCall': isVideo,
+          'channelId': widget.chatId,
+          'token': token,
+          'isVideo': isVideo,
+          'receiverID': widget.receiverId,
           'receiverName': widget.receiverName,
           'receiverProfileImage': widget.receiverProfileImage,
-          'receiverID': widget.receiverId,
-          'token': token,
+          'isInitiator': true,
         },
       );
     } catch (e) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Failed to start call: $e')));
+      // Close loading dialog if still showing
+      if (Navigator.canPop(context)) {
+        Navigator.pop(context);
+      }
+
+      log('Error initiating call: $e');
+      showSnackbar(
+        message: e.toString().contains('ERR_JOIN_CHANNEL_REJECTED')
+            ? 'Please wait a moment before making another call'
+            : 'Failed to initiate call: ${e.toString()}',
+        isError: true,
+      );
     }
   }
 
@@ -171,7 +195,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             Row(
               children: [
                 GestureDetector(
-                  onTap: () => _startCall(isVideo: false),
+                  onTap: () => _initiateCall(isVideo: false),
                   child: Icon(
                     Icons.phone,
                     size: 20,
@@ -180,7 +204,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 ),
                 SizedBox(width: 10),
                 GestureDetector(
-                  onTap: () => _startCall(isVideo: true),
+                  onTap: () => _initiateCall(isVideo: true),
                   child: Icon(
                     Icons.videocam_outlined,
                     size: 20,
@@ -360,6 +384,17 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       );
     }
 
+    // Call message
+    if (messageType == 'audio' || messageType == 'video') {
+      return _buildCallMessageBubble(
+        messageContent,
+        senderId,
+        context,
+        index,
+        message['callDuration'] ?? 0, // Pass call duration
+      );
+    }
+
     // Text or image message
     Widget content;
     if (messageType == 'text') {
@@ -423,6 +458,70 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             ),
           ),
           child: content,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCallMessageBubble(
+    String messageContent,
+    String senderId,
+    BuildContext context,
+    int index,
+    int callDuration, // Add call duration parameter
+  ) {
+    final user = context.read<UserManager>().currentUser!;
+    final isMyMessage = senderId == user.userId;
+
+    // Determine if this is an incoming or outgoing call
+    final isOutgoingCall = isMyMessage;
+
+    // Parse the call message to get call type
+    final isVideoCall = messageContent.toLowerCase().contains('video');
+    final callIcon = isVideoCall ? Icons.videocam : Icons.phone;
+
+    // Format duration if available
+    String formattedDuration = '';
+    if (callDuration > 0) {
+      final minutes = callDuration ~/ 60;
+      final seconds = callDuration % 60;
+      formattedDuration =
+          ' (${minutes.toString().padLeft(2, '0')}:${seconds.toString().padLeft(2, '0')})';
+    }
+
+    return Align(
+      alignment: Alignment.center, // Center the call message
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        decoration: BoxDecoration(
+          color: Colors.grey.withOpacity(0.2),
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(callIcon, color: Colors.grey[600], size: 16),
+            const SizedBox(width: 8),
+            Text(
+              '$messageContent$formattedDuration',
+              style: TextStyle(
+                color: Colors.grey[700],
+                fontSize: 14,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+            if (!isOutgoingCall) ...[
+              const SizedBox(width: 8),
+              Text(
+                '• Incoming',
+                style: TextStyle(
+                  color: Colors.green,
+                  fontSize: 12,
+                  fontStyle: FontStyle.italic,
+                ),
+              ),
+            ],
+          ],
         ),
       ),
     );
@@ -643,20 +742,24 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
   BorderRadius _getMessageBorderRadius(bool isSent, bool isText) {
     if (!isText) {
-      return BorderRadius.circular(10);
+      return BorderRadius.circular(12);
     }
 
-    return isSent
-        ? BorderRadius.only(
-            bottomLeft: Radius.circular(10),
-            topLeft: Radius.circular(10),
-            topRight: Radius.circular(10),
-          )
-        : BorderRadius.only(
-            bottomRight: Radius.circular(10),
-            topLeft: Radius.circular(10),
-            topRight: Radius.circular(10),
-          );
+    if (isSent) {
+      return const BorderRadius.only(
+        topLeft: Radius.circular(12),
+        topRight: Radius.circular(12),
+        bottomLeft: Radius.circular(12),
+        bottomRight: Radius.circular(4),
+      );
+    } else {
+      return const BorderRadius.only(
+        topLeft: Radius.circular(12),
+        topRight: Radius.circular(12),
+        bottomLeft: Radius.circular(4),
+        bottomRight: Radius.circular(12),
+      );
+    }
   }
 
   void _confirmDeleteMessage(
@@ -692,8 +795,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                       userId: user.userId!,
                     );
                   } catch (e) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('Failed to delete message: $e')),
+                    showSnackbar(
+                      message: 'Failed to delete message: $e',
+                      isError: true,
                     );
                   }
                 },
@@ -738,8 +842,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                       userId: user.userId!,
                     );
                   } catch (e) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('Failed to delete message: $e')),
+                    showSnackbar(
+                      message: 'Failed to delete message: $e',
+                      isError: true,
                     );
                   }
                 },
@@ -780,8 +885,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                     messageId: messageId,
                   );
                 } catch (e) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('Failed to delete message: $e')),
+                  showSnackbar(
+                    message: 'Failed to delete message for everyone: $e',
+                    isError: true,
                   );
                 }
               },

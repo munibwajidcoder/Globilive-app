@@ -1,31 +1,32 @@
-import 'dart:convert';
-import 'package:firebase_auth/firebase_auth.dart';
-import 'package:http/http.dart' as http;
+// lib/firebase_services/services/fetch_token.dart
+import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:globilive/firebase_services/services/agora_token_generator.dart';
 
 class FetchToken {
-  Future<String> fetchAgoraToken(String channelName, String uid) async {
-    final firebaseUser = FirebaseAuth.instance.currentUser;
-    if (firebaseUser == null) {
-      throw Exception("User not logged in");
-    }
+  Future<String> fetchAgoraToken(
+    String channelId,
+    String uid, {
+    bool isVideoCall = true,
+  }) async {
+    try {
+      await dotenv.load(fileName: "agora_token_server/.env");
+      final appId = dotenv.env['APP_ID'] ?? '';
+      final appCertificate = dotenv.env['APP_CERTIFICATE'] ?? '';
 
-    final idToken = await firebaseUser.getIdToken();
+      if (appId.isEmpty || appCertificate.isEmpty) {
+        throw Exception('Agora credentials not configured');
+      }
 
-    final response = await http.post(
-      Uri.parse('https://your-server.com/generateToken'),
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({
-        'channelName': channelName,
-        'uid': uid,
-        'authToken': idToken,
-      }),
-    );
-
-    if (response.statusCode == 200) {
-      final data = jsonDecode(response.body);
-      return data['token'];
-    } else {
-      throw Exception('Failed to fetch Agora token');
+      return AgoraTokenGenerator.generateDynamicKey(
+        appId: appId,
+        appCertificate: appCertificate,
+        channelName: channelId,
+        uid: uid,
+        expireTimeInSeconds: 3600,
+      );
+    } catch (e) {
+      print('Error generating token: $e');
+      rethrow;
     }
   }
 }

@@ -190,6 +190,8 @@ class AppRoutes {
             receiverProfileImage: args?['receiverProfileImage'],
             token: args?['token'] ?? '',
             isVideo: args?['isVideo'] ?? false,
+            isInitiator: args?['isInitiator'] ?? false,
+            channelId: args?['channelId'] ?? '',
           ),
           settings: settings,
         );

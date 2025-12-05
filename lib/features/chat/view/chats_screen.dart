@@ -113,6 +113,16 @@ class _ChatsScreenState extends State<ChatsScreen> {
           '🎤 Voice Message',
           style: TextStyle(color: Color(0xFF797C7B), fontSize: 16),
         );
+      case 'audio call':
+        return const Text(
+          '📞 Audio Call',
+          style: TextStyle(color: Color(0xFF797C7B), fontSize: 16),
+        );
+      case 'video call':
+        return const Text(
+          '📹 Video Call',
+          style: TextStyle(color: Color(0xFF797C7B), fontSize: 16),
+        );
       default:
         return const Text(
           'Unsupported message type',
