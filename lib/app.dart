@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:globilive/core/constants/constants.dart';
 import 'package:globilive/core/theme/app_theme.dart';
+import 'package:globilive/features/chat/view/incoming_call_screen.dart';
 import 'package:globilive/features/pk_battle_stream/viewmodel/giftstab_provider.dart';
 import 'package:globilive/features/pk_battle_stream/viewmodel/pk_match_screen_provider.dart';
 import 'package:globilive/features/setting/viewmodel/call_switch_provider.dart';
@@ -8,7 +9,7 @@ import 'package:globilive/features/setting/viewmodel/notification_switch_provide
 import 'package:globilive/features/setting/viewmodel/privacy_switch_provider.dart';
 import 'package:globilive/features/setting/viewmodel/remove_user_blocked.dart';
 import 'package:globilive/firebase_services/providers/agency_provider.dart';
-import 'package:globilive/firebase_services/providers/agora_call_provider.dart';
+import 'package:globilive/firebase_services/providers/call_provider.dart';
 import 'package:globilive/firebase_services/providers/auth_provider.dart';
 import 'package:globilive/features/short_video/viewmodel/camera_provider.dart';
 import 'package:globilive/features/short_video/viewmodel/comment_provider.dart';
@@ -31,13 +32,27 @@ import 'package:globilive/firebase_services/providers/edit_profile_provider.dart
 import 'package:globilive/firebase_services/providers/follow_friends_provider.dart';
 import 'package:globilive/firebase_services/providers/user_manager.dart';
 import 'package:globilive/firebase_services/services/audio_player.dart';
+import 'package:globilive/firebase_services/services/call_listener_service_new.dart';
+import 'package:globilive/firebase_services/services/firebase_messaging_services.dart';
 import 'package:globilive/routes/app_routes_names.dart';
 import 'package:globilive/routes/routes.dart';
 import 'package:globilive/widgets/custom_global_loader.dart';
 import 'package:provider/provider.dart';
 
-class MyApp extends StatelessWidget {
+class MyApp extends StatefulWidget {
   const MyApp({super.key});
+
+  @override
+  State<MyApp> createState() => _MyAppState();
+}
+
+class _MyAppState extends State<MyApp> {
+  @override
+  void dispose() {
+    CallListenerService.dispose();
+    FirebaseMessagingServices.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -94,7 +109,23 @@ class MyApp extends StatelessWidget {
         theme: AppTheme.instance.lightheme,
         initialRoute: AppRouteNames.splashScreen,
         onGenerateRoute: AppRoutes.generateRoute,
+        routes: {
+          AppRouteNames.incomingCallScreen: (context) {
+            final arguments =
+                ModalRoute.of(context)!.settings.arguments
+                    as Map<String, dynamic>;
+            return IncomingCallScreen(callData: arguments);
+          },
+        },
+
         builder: (context, child) {
+          final userManager = context.watch<UserManager>();
+
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (userManager.currentUser != null) {
+              CallListenerService.initialize(context);
+            }
+          });
           final auth = context.watch<AuthProvider>();
           return Stack(
             children: [

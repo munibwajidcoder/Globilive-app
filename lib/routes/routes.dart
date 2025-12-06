@@ -5,6 +5,7 @@ import 'package:globilive/features/audio_live_stream/view/select_seats_audio_str
 import 'package:globilive/features/audio_live_stream/view/streamer/streamer_audio_live_stream_screen.dart';
 import 'package:globilive/features/audio_live_stream/view/viewer/viewer_audio_live_stream_screen.dart';
 import 'package:globilive/features/chat/view/call_screen.dart';
+import 'package:globilive/features/chat/view/incoming_call_screen.dart';
 import 'package:globilive/features/common/coming_soon_screen.dart';
 import 'package:globilive/features/multi_guest_stream/view/streamer/streamer_multi_guest_live_stream_screen.dart';
 import 'package:globilive/features/multi_guest_stream/view/viewer/viewer_multi_guest_live_stream_screen.dart';
@@ -193,6 +194,12 @@ class AppRoutes {
             isInitiator: args?['isInitiator'] ?? false,
             channelId: args?['channelId'] ?? '',
           ),
+          settings: settings,
+        );
+      case AppRouteNames.incomingCallScreen:
+        final args = settings.arguments as Map<String, dynamic>;
+        return SlidePageRoute(
+          page: IncomingCallScreen(callData: args),
           settings: settings,
         );
 

@@ -1,3 +1,5 @@
+import 'dart:developer';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
@@ -70,12 +72,12 @@ class _ChatsScreenState extends State<ChatsScreen> {
   }
 
   String chatRoomId(String user1, String user2) {
-    print(user1[0].toLowerCase().codeUnits[0]);
-    print(user2.toLowerCase().codeUnits[0]);
-    if (user1[0].toLowerCase().codeUnits[0] >
-        user2.toLowerCase().codeUnits[0]) {
+    log('user1: $user1, user2: $user2');
+    if (user1.compareTo(user2) < 0) {
+      log('chatRoomId: $user1$user2');
       return "$user1$user2";
     } else {
+      log('chatRoomId: $user2$user1');
       return "$user2$user1";
     }
   }
@@ -179,57 +181,67 @@ class _ChatsScreenState extends State<ChatsScreen> {
           ),
         ),
       ),
-      body: StreamBuilder<QuerySnapshot>(
-        stream: FirebaseFirestore.instance
-            .collection('globiliveConversations')
-            .where("userId", isEqualTo: user.userId)
-            .snapshots(),
-        builder: (context, snapshot) {
-          if (snapshot.hasError) {
-            return Center(child: Text('Error: ${snapshot.error}'));
-          }
-
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
-          }
-
-          if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
-            return Center(
+      body: user.userId == null
+          ? Center(
               child: Text(
-                'No chats yet',
+                'User not found',
                 style: textTheme(context).bodyMedium?.copyWith(
                   fontSize: 18,
                   color: colorScheme(context).onSurface.withOpacity(0.6),
                 ),
               ),
-            );
-          }
-          final docs = snapshot.data!.docs;
-          _allUsers = docs.map((doc) {
-            final data = doc.data() as Map<String, dynamic>;
-            return ConversationModel.fromMap(data);
-          }).toList();
-          if (searchController.text.isNotEmpty) {
-            _filteredUsers = _allUsers.where((user) {
-              final q = searchController.text.toLowerCase();
-              return user.friendName!.toLowerCase().contains(q);
-            }).toList();
-          } else {
-            _filteredUsers = _allUsers;
-          }
-          return ListView.separated(
-            shrinkWrap: true,
-            itemCount: _filteredUsers.length,
-            separatorBuilder: (context, index) {
-              return Divider(color: AppColors.appPurple.withOpacity(.5));
-            },
-            itemBuilder: (context, index) {
-              final user = _filteredUsers[index];
-              return _buildChatListItem(user);
-            },
-          );
-        },
-      ),
+            )
+          : StreamBuilder<QuerySnapshot>(
+              stream: FirebaseFirestore.instance
+                  .collection('globiliveConversations')
+                  .where("userId", isEqualTo: user.userId)
+                  .snapshots(),
+              builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  return Center(child: Text('Error: ${snapshot.error}'));
+                }
+
+                if (snapshot.connectionState == ConnectionState.waiting) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+
+                if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
+                  return Center(
+                    child: Text(
+                      'No chats yet',
+                      style: textTheme(context).bodyMedium?.copyWith(
+                        fontSize: 18,
+                        color: colorScheme(context).onSurface.withOpacity(0.6),
+                      ),
+                    ),
+                  );
+                }
+                final docs = snapshot.data!.docs;
+                _allUsers = docs.map((doc) {
+                  final data = doc.data() as Map<String, dynamic>;
+                  return ConversationModel.fromMap(data);
+                }).toList();
+                if (searchController.text.isNotEmpty) {
+                  _filteredUsers = _allUsers.where((user) {
+                    final q = searchController.text.toLowerCase();
+                    return user.friendName!.toLowerCase().contains(q);
+                  }).toList();
+                } else {
+                  _filteredUsers = _allUsers;
+                }
+                return ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: _filteredUsers.length,
+                  separatorBuilder: (context, index) {
+                    return Divider(color: AppColors.appPurple.withOpacity(.5));
+                  },
+                  itemBuilder: (context, index) {
+                    final user = _filteredUsers[index];
+                    return _buildChatListItem(user);
+                  },
+                );
+              },
+            ),
     );
   }
 

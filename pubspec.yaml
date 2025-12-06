@@ -112,6 +112,7 @@ flutter:
     - assets/images/
     - assets/icons/
     - assets/animations/
+    - assets/serviceAccount.json
     - agora_token_server/.env
 
 

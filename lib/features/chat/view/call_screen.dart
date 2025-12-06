@@ -1,7 +1,12 @@
 // lib/features/call/call_screen.dart
+import 'dart:developer';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:agora_rtc_engine/agora_rtc_engine.dart';
-import 'package:globilive/firebase_services/providers/agora_call_provider.dart';
+import 'package:globilive/firebase_services/providers/call_provider.dart';
+import 'package:globilive/firebase_services/services/fetch_token.dart';
+import 'package:globilive/firebase_services/services/firebase_messaging_services.dart';
 import 'package:provider/provider.dart';
 
 class CallScreen extends StatefulWidget {
@@ -35,16 +40,125 @@ class _CallScreenState extends State<CallScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      final callProvider = context.read<CallProvider>();
+
       if (widget.isInitiator) {
         // Outgoing call - already started by provider
+        log('Outgoing call screen opened for ${widget.channelId}');
       } else {
         // Incoming call - need to accept
+        log('Incoming call screen opened for ${widget.channelId}');
         _setupIncomingCall();
+
+        // Cancel any incoming call notification
+        if (callProvider.incomingCall != null) {
+          FirebaseMessagingServices.cancelCallNotification(
+            callProvider.incomingCall!.callId,
+          );
+        }
       }
     });
   }
 
-  void _setupIncomingCall() {}
+  void _setupIncomingCall() {
+    final callProvider = context.read<CallProvider>();
+
+    // Listen to incoming call from Firestore
+    FirebaseFirestore.instance
+        .collection('globiliveCalls')
+        .where('channelId', isEqualTo: widget.channelId)
+        .where('state', isEqualTo: 'calling')
+        .snapshots()
+        .listen((snapshot) {
+          if (snapshot.docs.isNotEmpty) {
+            final callData = snapshot.docs.first.data();
+
+            // Create call model for incoming call
+            callProvider.handleIncomingCall(callData);
+
+            // Auto-accept the call after 2 seconds (simulating user accepting)
+            Future.delayed(const Duration(seconds: 2), () {
+              if (mounted && callProvider.callState == CallState.ringing) {
+                _acceptIncomingCall(callProvider, callData);
+              }
+            });
+          }
+        });
+  }
+
+  Future<void> _acceptIncomingCall(
+    CallProvider callProvider,
+    Map<String, dynamic> callData,
+  ) async {
+    try {
+      // Generate token for incoming call
+      final token = await FetchToken().fetchAgoraToken(
+        widget.channelId,
+        widget.receiverID,
+        isVideoCall: widget.isVideo,
+      );
+
+      // Create call model
+      final call = CallModel(
+        callId: callData['callId'],
+        channelId: callData['channelId'],
+        callerId: callData['callerId'],
+        callerName: callData['callerName'],
+        callerImage: callData['callerImage'],
+        receiverId: callData['receiverId'],
+        receiverName: callData['receiverName'],
+        receiverImage: callData['receiverImage'],
+        type: callData['type'] == 'audio_call'
+            ? CallType.audio
+            : CallType.video,
+        timestamp: DateTime.now(),
+        state: CallState.ringing,
+        isIncoming: true,
+      );
+
+      // Accept the call
+      await callProvider.acceptIncomingCall(
+        context: context,
+        call: call,
+        token: token,
+      );
+
+      // Update Firestore call status
+      await FirebaseFirestore.instance
+          .collection('globiliveCalls')
+          .doc(call.callId)
+          .update({
+            'state': 'accepted',
+            'answeredAt': FieldValue.serverTimestamp(),
+          });
+
+      log('Incoming call accepted successfully');
+    } catch (e) {
+      log('Error accepting incoming call: $e');
+
+      // Update call as failed
+      if (callData['callId'] != null) {
+        await FirebaseFirestore.instance
+            .collection('globiliveCalls')
+            .doc(callData['callId'])
+            .update({
+              'state': 'failed',
+              'endedAt': FieldValue.serverTimestamp(),
+            });
+      }
+
+      // Show error and go back
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Failed to accept call: $e'),
+            backgroundColor: Colors.red,
+          ),
+        );
+        Navigator.pop(context);
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -240,34 +354,70 @@ class _CallScreenState extends State<CallScreen> {
 
   Widget _buildCallControls(CallProvider callProvider, BuildContext context) {
     if (!callProvider.joined) {
-      return Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          // Decline button
-          FloatingActionButton(
-            backgroundColor: Colors.red,
-            onPressed: () {
-              callProvider.rejectIncomingCall();
-              Navigator.pop(context);
-            },
-            child: const Icon(Icons.call_end, size: 30),
-          ),
-          const SizedBox(width: 40),
-          // Accept button (for incoming calls)
-          if (!widget.isInitiator)
+      // If it's an incoming call and not yet joined, show accept/reject
+      if (!widget.isInitiator && callProvider.callState == CallState.ringing) {
+        return Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            // Decline button
+            FloatingActionButton(
+              backgroundColor: Colors.red,
+              onPressed: () async {
+                await callProvider.rejectIncomingCall();
+                Navigator.pop(context);
+              },
+              child: const Icon(Icons.call_end, size: 30),
+            ),
+            const SizedBox(width: 40),
+            // Accept button
             FloatingActionButton(
               backgroundColor: Colors.green,
               onPressed: () async {
-                await callProvider.acceptIncomingCall(
-                  call: callProvider.incomingCall!,
-                  context: context,
-                  token: widget.token,
-                );
+                // Get call data from provider or generate it
+                if (callProvider.incomingCall != null) {
+                  final call = callProvider.incomingCall!;
+                  final token = await FetchToken().fetchAgoraToken(
+                    call.channelId,
+                    widget.receiverID,
+                    isVideoCall: call.type == CallType.video,
+                  );
+
+                  await callProvider.acceptIncomingCall(
+                    context: context,
+                    call: call,
+                    token: token,
+                  );
+
+                  // Update Firestore
+                  await FirebaseFirestore.instance
+                      .collection('globiliveCalls')
+                      .doc(call.callId)
+                      .update({
+                        'state': 'accepted',
+                        'answeredAt': FieldValue.serverTimestamp(),
+                      });
+                }
               },
               child: const Icon(Icons.call, size: 30),
             ),
-        ],
-      );
+          ],
+        );
+      } else {
+        // Outgoing call - just show decline
+        return Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            FloatingActionButton(
+              backgroundColor: Colors.red,
+              onPressed: () async {
+                await callProvider.endCall();
+                Navigator.pop(context);
+              },
+              child: const Icon(Icons.call_end, size: 30),
+            ),
+          ],
+        );
+      }
     }
 
     return Row(

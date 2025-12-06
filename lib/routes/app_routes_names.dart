@@ -14,6 +14,7 @@ class AppRouteNames {
   static const String chatsScreen = '/chats-screen';
   static const String chatRoomScreen = '/chat-room-screen';
   static const String callScreen = '/call-screen';
+  static const String incomingCallScreen = '/incoming-call-screen';
 
   //!---------------------------------Setting Routes-------------------------------
 

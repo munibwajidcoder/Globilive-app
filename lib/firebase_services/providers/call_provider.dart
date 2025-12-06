@@ -8,6 +8,7 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:globilive/firebase_services/model/conversation_model.dart';
 import 'package:globilive/firebase_services/model/user_model.dart';
 import 'package:globilive/firebase_services/providers/user_manager.dart';
+import 'package:globilive/firebase_services/services/firebase_messaging_services.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 
@@ -361,6 +362,14 @@ class CallProvider extends ChangeNotifier {
       'timestamp': FieldValue.serverTimestamp(),
       'isIncoming': true,
     }, SetOptions(merge: true));
+    await sendCallNotification(
+      receiverId: _currentCall!.receiverId,
+      receiverName: _currentCall!.receiverName,
+      receiverProfileImage: _currentCall!.receiverImage,
+      callType: _currentCall!.type,
+      channelId: _currentCall!.channelId,
+      callerImage: _currentCall!.callerImage,
+    );
 
     await _sendCallMessage();
 
@@ -804,6 +813,33 @@ class CallProvider extends ChangeNotifier {
       log('Agora engine disposed successfully');
     } catch (e) {
       log('Error disposing Agora engine: $e');
+    }
+  }
+
+  Future<void> sendCallNotification({
+    required String receiverId,
+    required String receiverName,
+    required String? receiverProfileImage,
+    required CallType callType,
+    required String channelId,
+    required String? callerImage,
+  }) async {
+    if (_currentCall == null) return;
+
+    try {
+      await FirebaseMessagingServices.sendCallNotification(
+        receiverId: receiverId,
+        callId: _currentCall!.callId,
+        callerName: _currentCall!.callerName,
+        callType: callType == CallType.video ? 'video' : 'audio',
+        channelId: channelId,
+        callerId: _currentCall!.callerId,
+        callerImage: callerImage,
+      );
+
+      log('Call notification sent to $receiverId');
+    } catch (e) {
+      log('Error sending call notification: $e');
     }
   }
 

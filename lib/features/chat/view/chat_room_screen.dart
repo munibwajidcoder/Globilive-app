@@ -10,7 +10,7 @@ import 'package:globilive/core/constants/app_colors.dart';
 import 'package:globilive/core/constants/constants.dart';
 import 'package:globilive/features/chat/widgets/imagepicker_widget.dart';
 import 'package:globilive/features/chat/widgets/imagepreview_widget.dart';
-import 'package:globilive/firebase_services/providers/agora_call_provider.dart';
+import 'package:globilive/firebase_services/providers/call_provider.dart';
 import 'package:globilive/firebase_services/providers/chat_provider.dart';
 import 'package:globilive/firebase_services/providers/user_manager.dart';
 import 'package:globilive/firebase_services/services/audio_player.dart';
@@ -40,12 +40,10 @@ class ChatRoomScreen extends StatefulWidget {
 class _ChatRoomScreenState extends State<ChatRoomScreen> {
   final TextEditingController msgController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
-  Stream<QuerySnapshot>? _messagesStream;
 
   @override
   void initState() {
     super.initState();
-    _setupMessagesStream();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _scrollToBottom();
     });
@@ -63,14 +61,12 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     super.dispose();
   }
 
-  void _setupMessagesStream() {
-    _messagesStream = FirebaseFirestore.instance
-        .collection('globiliveChatroom')
-        .doc(widget.chatId)
-        .collection('globiliveChats')
-        .orderBy('time', descending: false)
-        .snapshots();
-  }
+  late final Stream<QuerySnapshot> _messagesStream = FirebaseFirestore.instance
+      .collection('globiliveChatroom')
+      .doc(widget.chatId)
+      .collection('globiliveChats')
+      .orderBy('time', descending: false)
+      .snapshots();
 
   void _scrollToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -286,10 +282,11 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                         return ListView.builder(
                           padding: EdgeInsets.only(bottom: 20),
                           shrinkWrap: true,
+                          reverse: true,
                           physics: NeverScrollableScrollPhysics(),
                           itemCount: messages.length,
                           itemBuilder: (context, index) {
-                            final msg = messages[index];
+                            final msg = messages[messages.length - 1 - index];
                             return Padding(
                               padding: const EdgeInsets.all(8.0),
                               child: _buildMessageBubble(msg, context, index),
