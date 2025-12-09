@@ -187,69 +187,74 @@ class FirebaseMessagingServices {
 
   /// ---------------------------------------------------------
   /// SHOW INCOMING CALL NOTIFICATION
-static Future<void> showIncomingCallNotification({
-  required String callId,
-  required String callerName,
-  required String callType,
-  required String channelId,
-  required String callerId,
-  required String receiverId,
-}) async {
-  try {
-    final androidPlatformChannelSpecifics = AndroidNotificationDetails(
-      'incoming_call_channel',
-      'Incoming Calls',
-      channelDescription: 'Channel for incoming call notifications',
-      importance: Importance.max,
-      priority: Priority.high,
-      fullScreenIntent: true,
-      category: AndroidNotificationCategory.call,
-      playSound: true,
-      sound: const RawResourceAndroidNotificationSound('call_ringtone'),
-      enableVibration: true,
-      vibrationPattern: Int64List.fromList(const [0, 1000, 500, 1000]),
-      autoCancel: true,
-      colorized: true,
-      color: Color(0xFF9C4BD4),
-      timeoutAfter: 45000,
-      actions: const [
-        AndroidNotificationAction('reject', 'Decline', cancelNotification: true),
-        AndroidNotificationAction('accept', 'Accept'),
-      ],
-    );
+  static Future<void> showIncomingCallNotification({
+    required String callId,
+    required String callerName,
+    required String callType,
+    required String channelId,
+    required String callerId,
+    required String receiverId,
+  }) async {
+    try {
+      final androidPlatformChannelSpecifics = AndroidNotificationDetails(
+        'incoming_call_channel',
+        'Incoming Calls',
+        channelDescription: 'Channel for incoming call notifications',
+        importance: Importance.max,
+        priority: Priority.high,
+        fullScreenIntent: true,
+        category: AndroidNotificationCategory.call,
+        playSound: true,
+        sound: const RawResourceAndroidNotificationSound('call_ringtone'),
+        enableVibration: true,
+        vibrationPattern: Int64List.fromList(const [0, 1000, 500, 1000]),
+        autoCancel: true,
+        colorized: true,
+        color: Color(0xFF9C4BD4),
+        timeoutAfter: 45000,
+        actions: const [
+          AndroidNotificationAction(
+            'reject',
+            'Decline',
+            cancelNotification: true,
+          ),
+          AndroidNotificationAction('accept', 'Accept'),
+        ],
+      );
 
-    final platformChannelSpecifics = NotificationDetails(
-      android: androidPlatformChannelSpecifics,
-      iOS: const DarwinNotificationDetails(
-        presentAlert: true,
-        presentBadge: true,
-        presentSound: true,
-        sound: 'default',
-        categoryIdentifier: 'incomingCall',
-      ),
-    );
+      final platformChannelSpecifics = NotificationDetails(
+        android: androidPlatformChannelSpecifics,
+        iOS: const DarwinNotificationDetails(
+          presentAlert: true,
+          presentBadge: true,
+          presentSound: true,
+          sound: 'default',
+          categoryIdentifier: 'incomingCall',
+        ),
+      );
 
-    await _localNotificationsPlugin.show(
-      callId.hashCode,
-      'Incoming ${callType == 'video' ? 'Video' : 'Audio'} Call',
-      '$callerName is calling',
-      platformChannelSpecifics,
-      payload: jsonEncode({
-        'callId': callId,
-        'callerName': callerName,
-        'callType': callType,
-        'channelId': channelId,
-        'callerId': callerId,
-        'receiverId': receiverId,
-        'type': 'incoming_call',
-      }),
-    );
+      await _localNotificationsPlugin.show(
+        callId.hashCode,
+        'Incoming ${callType == 'video' ? 'Video' : 'Audio'} Call',
+        '$callerName is calling',
+        platformChannelSpecifics,
+        payload: jsonEncode({
+          'callId': callId,
+          'callerName': callerName,
+          'callType': callType,
+          'channelId': channelId,
+          'callerId': callerId,
+          'receiverId': receiverId,
+          'type': 'incoming_call',
+        }),
+      );
 
-    log("Full-screen call notification shown for $callId");
-  } catch (e) {
-    log("Error showing call notification: $e");
+      log("Full-screen call notification shown for $callId");
+    } catch (e) {
+      log("Error showing call notification: $e");
+    }
   }
-}
+
   /// ---------------------------------------------------------
   /// GET DEVICE TOKEN
   static Future<String?> getDeviceToken() async {
@@ -264,9 +269,9 @@ static Future<void> showIncomingCallNotification({
   }
 
   static Future<void> cancelCallNotification(String callId) async {
-  await _localNotificationsPlugin.cancel(callId.hashCode);
-  log("Cancelled notification for call: $callId");
-}
+    await _localNotificationsPlugin.cancel(callId.hashCode);
+    log("Cancelled notification for call: $callId");
+  }
 
   /// ---------------------------------------------------------
   /// UPDATE USER TOKEN IN FIRESTORE
@@ -299,92 +304,101 @@ static Future<void> showIncomingCallNotification({
 
   /// ---------------------------------------------------------
   /// SEND CALL NOTIFICATION
- static Future<void> sendCallNotification({
-  required String receiverId,
-  required String callId,
-  required String callerName,
-  required String callType,
-  required String channelId,
-  required String callerId,
-  required String? callerImage,
-}) async {
-  try {
-    final doc = await _firestore.collection('globiliveUsers').doc(receiverId).get();
-    if (!doc.exists) return;
+  static Future<void> sendCallNotification({
+    required String receiverId,
+    required String callId,
+    required String callerName,
+    required String callType,
+    required String channelId,
+    required String callerId,
+    required String? callerImage,
+  }) async {
+    try {
+      final doc = await _firestore
+          .collection('globiliveUsers')
+          .doc(receiverId)
+          .get();
+      if (!doc.exists) return;
 
-    final userData = doc.data()!;
-    final isNotificationOn = userData['isNotificationOn'] ?? true;
-    final fcmToken = userData['userToken'];
-    
-    if (!isNotificationOn || fcmToken == null) {
-      log("Notifications off or no FCM token for user $receiverId");
-      return;
-    }
+      final userData = doc.data()!;
+      final isNotificationOn = userData['isNotificationOn'] ?? true;
+      final fcmToken = userData['userToken'];
 
-    final serverKey = await ServerKey.getAccessToken();
-    String url = "https://fcm.googleapis.com/v1/projects/global-4cf28/messages:send";
+      if (!isNotificationOn || fcmToken == null) {
+        log("Notifications off or no FCM token for user $receiverId");
+        return;
+      }
 
-    var headers = <String, String>{
-      'Content-Type': 'application/json',
-      'Authorization': 'Bearer $serverKey',
-    };
+      final serverKey = await ServerKey.getAccessToken();
+      String url =
+          "https://fcm.googleapis.com/v1/projects/global-4cf28/messages:send";
 
-    Map<String, dynamic> message = {
-      "message": {
-        "token": fcmToken,
-        "notification": {
-          "title": "Incoming ${callType == 'video' ? 'Video' : 'Audio'} Call",
-          "body": "$callerName is calling",
-        },
-        "data": {
-          "callId": callId,
-          "callerName": callerName,
-          "callType": callType,
-          "channelId": channelId,
-          "callerId": callerId,
-          "receiverId": receiverId,
-          "callerImage": callerImage ?? "",
-          "type": "incoming_call",
-          "click_action": "FLUTTER_NOTIFICATION_CLICK",
-          "sound": "call_ringtone",
-          "priority": "high",
-          "visibility": "public",
-        },
-        "android": {
-          "priority": "high",
+      var headers = <String, String>{
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $serverKey',
+      };
+
+      Map<String, dynamic> message = {
+        "message": {
+          "token": fcmToken,
+
+          // Show simple notification only (Android + iOS)
           "notification": {
-            "sound": "call_ringtone",
-            "channel_id": "incoming_call_channel",
-            "visibility": "public",
-            "importance": "max",
-            "full_screen_intent": true,
-            "category": "call",
+            "title": "Incoming ${callType == 'video' ? 'Video' : 'Audio'} Call",
+            "body": "$callerName is calling...",
+          },
+
+          // Data payload (required for your full-screen call)
+          "data": {
+            "type": "incoming_call",
+            "callId": callId,
+            "callerName": callerName,
+            "callType": callType,
+            "channelId": channelId,
+            "callerId": callerId,
+            "receiverId": receiverId,
+            "callerImage": callerImage ?? "",
+            "click_action": "FLUTTER_NOTIFICATION_CLICK",
+          },
+
+          // Android-specific (VALID fields only)
+          "android": {
+            "priority": "high",
+            "notification": {
+              "channel_id": "incoming_call_channel",
+              "sound": "call_ringtone",
+              "visibility": "public",
+            },
+          },
+
+          // iOS-specific
+          "apns": {
+            "payload": {
+              "aps": {
+                "sound": "default",
+                "category": "incomingCall",
+                "content-available": 1,
+              },
+            },
           },
         },
-        "apns": {
-          "payload": {
-            "aps": {
-              "sound": "default",
-              "category": "incomingCall",
-              "content-available": 1,
-            }
-          }
-        }
-      },
-    };
+      };
 
-    log("Sending call notification to $receiverId");
-    final response = await http.post(
-      Uri.parse(url),
-      headers: headers,
-      body: jsonEncode(message),
-    );
+      log("Sending call notification to $receiverId");
+      final response = await http.post(
+        Uri.parse(url),
+        headers: headers,
+        body: jsonEncode(message),
+      );
 
-    log("FCM Call Notification Response: ${response.statusCode} - ${response.body}");
-  } catch (e) {
-    log("Error sending call notification: $e");
+      log(
+        "FCM Call Notification Response: ${response.statusCode} - ${response.body}",
+      );
+    } catch (e) {
+      log("Error sending call notification: $e");
+    }
   }
-}
+
   static Future<void> toggleNotifications(String uid, bool enable) async {
     final prefs = await SharedPreferences.getInstance();
     if (enable) {
@@ -430,7 +444,8 @@ static Future<void> showIncomingCallNotification({
       });
     }
   }
+
   static void dispose() {
-  _incomingCallStream.close();
-}
+    _incomingCallStream.close();
+  }
 }

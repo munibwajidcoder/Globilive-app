@@ -3,6 +3,7 @@ import 'package:globilive/core/constants/app_colors.dart';
 import 'package:globilive/core/utils/app_helpers.dart';
 import 'package:globilive/firebase_services/model/user_model.dart';
 import 'package:globilive/widgets/custom_elevated_button.dart';
+import 'package:globilive/widgets/custom_snackbar.dart';
 import 'package:globilive/widgets/custom_textform_field.dart';
 
 class CareerScreen extends StatefulWidget {
@@ -47,9 +48,7 @@ class _CareerScreenState extends State<CareerScreen> {
         _positionController.text.trim().isEmpty ||
         _startDateController.text.trim().isEmpty ||
         _endDateController.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please fill in all fields.')),
-      );
+      showSnackbar(message: 'Please fill in all fields.');
       return;
     }
 

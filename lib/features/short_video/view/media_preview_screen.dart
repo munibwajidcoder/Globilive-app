@@ -1,7 +1,7 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter_spinkit/flutter_spinkit.dart';
+import 'dart:io';
 import 'package:video_player/video_player.dart';
-import 'package:chewie/chewie.dart';
 
 class MediaPreviewScreen extends StatefulWidget {
   final File mediaFile;
@@ -18,338 +18,149 @@ class MediaPreviewScreen extends StatefulWidget {
 }
 
 class _MediaPreviewScreenState extends State<MediaPreviewScreen> {
+  bool _isSaving = false;
+
   VideoPlayerController? _videoController;
-  ChewieController? _chewieController;
-  bool _showEditingTools = false;
-  String _selectedTool = '';
+  bool _isPlaying = false;
 
   @override
   void initState() {
     super.initState();
-    if (widget.isVideo) {
-      _initializeVideoPlayer();
-    }
+    if (widget.isVideo) _initializeVideo();
   }
 
-  Future<void> _initializeVideoPlayer() async {
+  Future<void> _initializeVideo() async {
     _videoController = VideoPlayerController.file(widget.mediaFile);
-    await _videoController!.initialize();
-    _chewieController = ChewieController(
-      videoPlayerController: _videoController!,
-      autoPlay: true,
-      looping: true,
-      showControls: true,
-    );
-    setState(() {});
-  }
 
-  @override
-  void dispose() {
-    _videoController?.dispose();
-    _chewieController?.dispose();
-    super.dispose();
+    try {
+      await _videoController!.initialize();
+
+      if (!mounted) return;
+
+      setState(() {});
+
+      await _videoController!.play();
+      _videoController!.setLooping(true);
+
+      setState(() => _isPlaying = true);
+    } catch (e) {
+      debugPrint("Video init error: $e");
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.black,
-      body: Stack(
-        children: [
-          // Media Display
-          Center(
-            child: widget.isVideo ? _buildVideoPreview() : _buildPhotoPreview(),
-          ),
-
-          // Top Bar
-          Positioned(top: 0, left: 0, right: 0, child: _buildTopBar()),
-
-          // Photo Editing Tools (only for photos)
-          if (!widget.isVideo && _showEditingTools)
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 120,
-              child: _buildEditingToolsBar(),
-            ),
-
-          // Bottom Action Bar
-          Positioned(bottom: 0, left: 0, right: 0, child: _buildBottomBar()),
-        ],
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        leading: IconButton(
+          icon: const Icon(Icons.close, color: Colors.white),
+          onPressed: () => Navigator.pop(context, false),
+        ),
       ),
+      body: Center(
+        child: widget.isVideo ? _buildVideoPreview() : _buildImagePreview(),
+      ),
+      bottomNavigationBar: _buildBottomBar(),
     );
   }
 
-  Widget _buildVideoPreview() {
-    if (_chewieController == null) {
-      return const Center(
-        child: CircularProgressIndicator(color: Colors.white),
-      );
-    }
-
-    return AspectRatio(
-      aspectRatio: _videoController!.value.aspectRatio,
-      child: Chewie(controller: _chewieController!),
-    );
-  }
-
-  Widget _buildPhotoPreview() {
+  Widget _buildImagePreview() {
     return InteractiveViewer(
-      minScale: 0.5,
-      maxScale: 4.0,
+      maxScale: 5.0,
       child: Image.file(widget.mediaFile, fit: BoxFit.contain),
     );
   }
 
-  Widget _buildTopBar() {
-    return SafeArea(
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              Colors.black.withOpacity(0.7),
-              Colors.black.withOpacity(0.3),
-              Colors.transparent,
-            ],
+  Widget _buildVideoPreview() {
+    if (_videoController == null || !_videoController!.value.isInitialized) {
+      return const Center(
+        child: SpinKitFadingCircle(color: Colors.white, size: 50.0),
+      );
+    }
+
+    return GestureDetector(
+      onTap: () {
+        if (_videoController!.value.isPlaying) {
+          _videoController!.pause();
+          setState(() => _isPlaying = false);
+        } else {
+          _videoController!.play();
+          setState(() => _isPlaying = true);
+        }
+      },
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          AspectRatio(
+            aspectRatio: _videoController!.value.aspectRatio,
+            child: VideoPlayer(_videoController!),
           ),
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            // Cancel/Back button
-            GestureDetector(
-              onTap: () => Navigator.pop(context, false),
-              child: Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: Colors.black.withOpacity(0.5),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: const Icon(Icons.close, color: Colors.white, size: 24),
-              ),
-            ),
-            // Title
-            Text(
-              widget.isVideo ? 'Video Preview' : 'Photo Preview',
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 16,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            // Edit button (only for photos)
-            widget.isVideo
-                ? const SizedBox(width: 40)
-                : GestureDetector(
-                    onTap: () {
-                      setState(() => _showEditingTools = !_showEditingTools);
-                    },
-                    child: Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: _showEditingTools
-                            ? Colors.white.withOpacity(0.3)
-                            : Colors.black.withOpacity(0.5),
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: const Icon(
-                        Icons.edit,
-                        color: Colors.white,
-                        size: 24,
-                      ),
-                    ),
-                  ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildEditingToolsBar() {
-    final tools = [
-      {'icon': Icons.text_fields, 'label': 'Text', 'value': 'text'},
-      {'icon': Icons.crop, 'label': 'Crop', 'value': 'crop'},
-      {'icon': Icons.filter, 'label': 'Filter', 'value': 'filter'},
-      {'icon': Icons.brightness_6, 'label': 'Adjust', 'value': 'adjust'},
-      {'icon': Icons.brush, 'label': 'Draw', 'value': 'draw'},
-      {'icon': Icons.auto_fix_high, 'label': 'Effects', 'value': 'effects'},
-    ];
-
-    return Container(
-      height: 100,
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.bottomCenter,
-          end: Alignment.topCenter,
-          colors: [
-            Colors.black.withOpacity(0.8),
-            Colors.black.withOpacity(0.6),
-            Colors.transparent,
-          ],
-        ),
-      ),
-      child: ListView.builder(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        itemCount: tools.length,
-        itemBuilder: (context, index) {
-          final tool = tools[index];
-          final isSelected = _selectedTool == tool['value'];
-          return GestureDetector(
-            onTap: () {
-              setState(() {
-                _selectedTool = isSelected ? '' : tool['value'] as String;
-              });
-              // TODO: Implement editing functionality
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text('${tool['label']} - Coming soon'),
-                  duration: const Duration(seconds: 1),
-                ),
-              );
-            },
-            child: Container(
-              margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  AnimatedContainer(
-                    duration: const Duration(milliseconds: 200),
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: isSelected
-                          ? Colors.white
-                          : Colors.white.withOpacity(0.2),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: isSelected
-                            ? Colors.white
-                            : Colors.white.withOpacity(0.3),
-                        width: 1.5,
-                      ),
-                    ),
-                    child: Icon(
-                      tool['icon'] as IconData,
-                      color: isSelected ? Colors.black : Colors.white,
-                      size: 24,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    tool['label'] as String,
-                    style: TextStyle(
-                      color: isSelected ? Colors.white : Colors.white70,
-                      fontSize: 11,
-                      fontWeight: isSelected
-                          ? FontWeight.w700
-                          : FontWeight.w500,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
+          if (!_isPlaying)
+            const Icon(Icons.play_circle_fill, size: 80, color: Colors.white),
+        ],
       ),
     );
   }
 
   Widget _buildBottomBar() {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+      padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.bottomCenter,
-          end: Alignment.topCenter,
-          colors: [
-            Colors.black.withOpacity(0.95),
-            Colors.black.withOpacity(0.8),
-            Colors.black.withOpacity(0.5),
-            Colors.transparent,
-          ],
-          stops: const [0, 0.3, 0.7, 1],
-        ),
+        color: Colors.black.withOpacity(0.8),
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
       ),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          // Cancel Button
           Expanded(
-            child: GestureDetector(
-              onTap: () => Navigator.pop(context, false),
-              child: Container(
+            child: OutlinedButton(
+              onPressed: () => Navigator.pop(context, false),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Colors.white,
+                side: const BorderSide(color: Colors.white54),
                 padding: const EdgeInsets.symmetric(vertical: 16),
-                decoration: BoxDecoration(
-                  color: Colors.white.withOpacity(0.15),
+                shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: Colors.white.withOpacity(0.3),
-                    width: 1.5,
-                  ),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    const Icon(Icons.close, color: Colors.white, size: 20),
-                    const SizedBox(width: 8),
-                    const Text(
-                      'Cancel',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
                 ),
               ),
+              child: const Text('Cancel'),
             ),
           ),
-
           const SizedBox(width: 16),
-
-          // Save Button
           Expanded(
-            child: GestureDetector(
-              onTap: () => Navigator.pop(context, true),
-              child: Container(
+            child: ElevatedButton(
+              onPressed: _isSaving ? null : _saveMedia,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.blue,
+                foregroundColor: Colors.white,
                 padding: const EdgeInsets.symmetric(vertical: 16),
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [Colors.blue.shade400, Colors.blue.shade600],
-                  ),
+                shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(12),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.blue.withOpacity(0.4),
-                      blurRadius: 12,
-                      spreadRadius: 1,
-                    ),
-                  ],
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    const Icon(Icons.check, color: Colors.white, size: 20),
-                    const SizedBox(width: 8),
-                    const Text(
-                      'Save',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ],
                 ),
               ),
+              child: _isSaving
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Text('Post'),
             ),
           ),
         ],
       ),
     );
+  }
+
+  Future<void> _saveMedia() async {
+    setState(() => _isSaving = true);
+
+    // Your save logic
   }
 }

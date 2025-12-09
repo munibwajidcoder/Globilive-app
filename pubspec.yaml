@@ -57,7 +57,7 @@ dependencies:
   shimmer:
   share_plus:
   chewie: ^1.8.5
-  camera: 
+  camera: ^0.11.1
   carousel_slider:
   ripple_wave: ^0.1.5
   visibility_detector:
@@ -88,6 +88,7 @@ dependencies:
   googleapis_auth: ^1.6.0
   animated_search_bar: ^2.8.0
   crypto: ^3.0.3
+  video_player: ^2.10.1
 
 
 dev_dependencies:

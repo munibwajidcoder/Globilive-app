@@ -27,9 +27,11 @@ import 'package:globilive/features/user_profile/viewmodel/profile_controller.dar
 import 'package:globilive/features/user_profile/viewmodel/share_provider.dart';
 import 'package:globilive/features/wallet/viewmodel/timer_provider.dart';
 import 'package:globilive/features/agency/viewmodel/toggle_provider.dart';
+import 'package:globilive/firebase_services/providers/camera_state_provider.dart';
 import 'package:globilive/firebase_services/providers/chat_provider.dart';
 import 'package:globilive/firebase_services/providers/edit_profile_provider.dart';
 import 'package:globilive/firebase_services/providers/follow_friends_provider.dart';
+import 'package:globilive/firebase_services/providers/recording_provider.dart';
 import 'package:globilive/firebase_services/providers/user_manager.dart';
 import 'package:globilive/firebase_services/services/audio_player.dart';
 import 'package:globilive/firebase_services/services/call_listener_service_new.dart';
@@ -84,6 +86,8 @@ class _MyAppState extends State<MyApp> {
         ChangeNotifierProvider(create: (_) => ChatProvider()),
         ChangeNotifierProvider(create: (_) => AudioPlayerService()),
         ChangeNotifierProvider(create: (context) => CallProvider(context)),
+        ChangeNotifierProvider(create: (_) => CameraStateProvider()),
+        ChangeNotifierProvider(create: (_) => RecordingProvider()),
         // ChangeNotifierProvider(create: (_) => MultiGuestChatProvider()),
         // ChangeNotifierProvider(create: (_) => MultiGuestCreateRoomProvider()),
         // ChangeNotifierProvider(create: (_) => ProfileBottomSheetProvider()),
@@ -108,24 +112,22 @@ class _MyAppState extends State<MyApp> {
         scaffoldMessengerKey: scaffoldMessengerKey,
         theme: AppTheme.instance.lightheme,
         initialRoute: AppRouteNames.splashScreen,
+        navigatorKey: NavigationService.navigatorKey,
         onGenerateRoute: AppRoutes.generateRoute,
         routes: {
           AppRouteNames.incomingCallScreen: (context) {
+            final route = ModalRoute.of(context);
             final arguments =
-                ModalRoute.of(context)!.settings.arguments
-                    as Map<String, dynamic>;
+                route?.settings.arguments as Map<String, dynamic>? ?? {};
             return IncomingCallScreen(callData: arguments);
           },
         },
 
         builder: (context, child) {
-          final userManager = context.watch<UserManager>();
-
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (userManager.currentUser != null) {
-              CallListenerService.initialize(context);
-            }
-          });
+          final userManager = context.read<UserManager>();
+          if (userManager.currentUser != null) {
+            CallListenerService.initialize(context);
+          }
           final auth = context.watch<AuthProvider>();
           return Stack(
             children: [

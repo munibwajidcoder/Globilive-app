@@ -101,9 +101,11 @@ class CallListenerService {
       }
 
       log('Navigating to incoming call screen with data: $callData');
-      Navigator.of(
+      Navigator.pushNamed(
         context,
-      ).pushNamed(AppRouteNames.incomingCallScreen, arguments: callData);
+        AppRouteNames.incomingCallScreen,
+        arguments: callData,
+      );
     } catch (e) {
       log('Error handling incoming call: $e');
     }

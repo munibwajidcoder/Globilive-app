@@ -1144,12 +1144,9 @@ void showVoiceRecorderSheet(
                               try {
                                 await chatProvider.startRecord();
                               } catch (e) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text(
-                                      'Failed to start recording: $e',
-                                    ),
-                                  ),
+                                showSnackbar(
+                                  message: 'Failed to start recording: $e',
+                                  isError: true,
                                 );
                               }
                             },
@@ -1167,12 +1164,9 @@ void showVoiceRecorderSheet(
                                   );
                                 }
                               } catch (e) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text(
-                                      'Failed to stop recording: $e',
-                                    ),
-                                  ),
+                                showSnackbar(
+                                  message: 'Failed to stop recording: $e',
+                                  isError: true,
                                 );
                               }
                             },

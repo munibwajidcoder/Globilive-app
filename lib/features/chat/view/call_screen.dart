@@ -7,6 +7,7 @@ import 'package:agora_rtc_engine/agora_rtc_engine.dart';
 import 'package:globilive/firebase_services/providers/call_provider.dart';
 import 'package:globilive/firebase_services/services/fetch_token.dart';
 import 'package:globilive/firebase_services/services/firebase_messaging_services.dart';
+import 'package:globilive/widgets/custom_snackbar.dart';
 import 'package:provider/provider.dart';
 
 class CallScreen extends StatefulWidget {
@@ -149,12 +150,7 @@ class _CallScreenState extends State<CallScreen> {
 
       // Show error and go back
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Failed to accept call: $e'),
-            backgroundColor: Colors.red,
-          ),
-        );
+        showSnackbar(message: 'Error accepting call: $e', isError: true);
         Navigator.pop(context);
       }
     }

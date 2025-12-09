@@ -1,6 +1,7 @@
 // Add this utility class
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:globilive/widgets/custom_snackbar.dart';
 
 class CallErrorHandler {
   static void handleError(BuildContext context, dynamic error) {
@@ -12,9 +13,7 @@ class CallErrorHandler {
       message = error;
     }
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message), backgroundColor: Colors.red),
-    );
+    showSnackbar(message: message, isError: true);
   }
 }
 // import 'package:firebase_crashlytics/firebase_crashlytics.dart';

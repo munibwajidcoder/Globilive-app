@@ -4,6 +4,7 @@ import 'package:globilive/core/constants/app_colors.dart';
 import 'package:globilive/core/constants/app_images.dart';
 import 'package:globilive/core/constants/constants.dart';
 import 'package:globilive/features/user_profile/viewmodel/share_provider.dart';
+import 'package:globilive/widgets/custom_snackbar.dart';
 import 'package:provider/provider.dart';
 
 class ProfileFlexibleSpace extends StatelessWidget {
@@ -56,10 +57,8 @@ class ProfileFlexibleSpace extends StatelessWidget {
                             ),
                             ListTile(
                               onTap: () {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text('Link has been copied'),
-                                  ),
+                                showSnackbar(
+                                  message: 'Link copied to clipboard',
                                 );
                               },
                               title: Text(

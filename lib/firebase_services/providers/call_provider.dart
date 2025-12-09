@@ -85,44 +85,55 @@ class CallProvider extends ChangeNotifier {
   CallProvider(BuildContext context) {
     // Don't initialize here, initialize when needed
   }
+  Future<void> _withEngineLock(Future<void> Function() action) async {
+    if (_isEngineBusy) return;
+    _isEngineBusy = true;
+    try {
+      await action();
+    } finally {
+      _isEngineBusy = false;
+    }
+  }
 
   Future<void> initializeEngine() async {
-    if (_engineInitialized && _engine != null) {
-      return;
-    }
+    await _withEngineLock(() async {
+      if (_engineInitialized && _engine != null) {
+        return;
+      }
 
-    try {
-      await dotenv.load(fileName: "agora_token_server/.env");
+      try {
+        await dotenv.load(fileName: "agora_token_server/.env");
 
-      // Release previous engine if exists
-      await _releaseEngine();
+        // Release previous engine if exists
+        await _releaseEngine();
 
-      _engine = createAgoraRtcEngine();
+        _engine = createAgoraRtcEngine();
 
-      await _engine!.initialize(
-        RtcEngineContext(
-          appId: dotenv.env['APP_ID'] ?? '',
-          channelProfile: ChannelProfileType.channelProfileLiveBroadcasting,
-        ),
-      );
+        await _engine!.initialize(
+          RtcEngineContext(
+            appId: dotenv.env['APP_ID'] ?? '',
+            channelProfile: ChannelProfileType.channelProfileLiveBroadcasting,
+          ),
+        );
 
-      _setupEventHandlers();
-      await _engine!.enableAudio();
-      await _engine!.setAudioProfile(
-        profile: AudioProfileType.audioProfileDefault,
-        scenario: AudioScenarioType.audioScenarioChatroom,
-      );
+        _setupEventHandlers();
+        await _engine!.enableAudio();
+        await _engine!.setAudioProfile(
+          profile: AudioProfileType.audioProfileDefault,
+          scenario: AudioScenarioType.audioScenarioChatroom,
+        );
 
-      // Disable video by default (will be enabled for video calls)
-      await _engine!.disableVideo();
+        // Disable video by default (will be enabled for video calls)
+        await _engine!.disableVideo();
 
-      _engineInitialized = true;
-      log('Agora engine initialized successfully');
-    } catch (e) {
-      log('Error initializing Agora engine: $e');
-      _engineInitialized = false;
-      rethrow;
-    }
+        _engineInitialized = true;
+        log('Agora engine initialized successfully');
+      } catch (e) {
+        log('Error initializing Agora engine: $e');
+        _engineInitialized = false;
+        rethrow;
+      }
+    });
   }
 
   void _setupEventHandlers() {
@@ -186,89 +197,105 @@ class CallProvider extends ChangeNotifier {
     required String channelId,
     required String token,
   }) async {
-    log('Starting call...');
-    if (_lastCallEndTime != null &&
-        DateTime.now().difference(_lastCallEndTime!).inSeconds < 2) {
-      throw Exception('Please wait 2 seconds before making another call');
+    if (_callState != CallState.idle) {
+      log('Cannot start call: already in a call');
+      return;
+    }
+    if (_incomingCall != null && _incomingCall!.state == CallState.ringing) {
+      log('Cannot start call: incoming call is active');
+      return;
     }
 
-    if (_isEngineBusy) {
-      log('Engine is busy, please wait...');
-      throw Exception('Engine is busy. Please wait a moment.');
-    }
-
-    _isEngineBusy = true;
-
-    try {
-      // Ensure engine is initialized
-      if (!_engineInitialized || _engine == null) {
-        await initializeEngine();
+    // Generate consistent channel ID based on users
+    final user = context.read<UserManager>().currentUser!;
+    final channelId = [user.userId, receiverId].join("_");
+    await _withEngineLock(() async {
+      log('Starting call...');
+      if (_lastCallEndTime != null &&
+          DateTime.now().difference(_lastCallEndTime!).inSeconds < 2) {
+        throw Exception('Please wait 2 seconds before making another call');
       }
 
-      // Reset any previous state
-      await _resetCallState();
-
-      final user = context.read<UserManager>().currentUser!;
-
-      // Set up the current call model
-      _currentCall = CallModel(
-        callId: const Uuid().v4(),
-        channelId: channelId,
-        callerId: user.userId!,
-        callerName: user.name!,
-        callerImage: user.profilePicture,
-        receiverId: receiverId,
-        receiverName: receiverName,
-        receiverImage: receiverProfileImage,
-        type: callType,
-        timestamp: DateTime.now(),
-        state: CallState.calling,
-        isIncoming: false,
-      );
-
-      _callState = CallState.calling;
-      notifyListeners();
-
-      if (_joined && _engine != null) {
-        log('Already in a channel, leaving...');
-        await _engine!.leaveChannel();
-        await Future.delayed(
-          const Duration(milliseconds: 800),
-        ); // wait for clean state
-        _joined = false;
+      if (_isEngineBusy) {
+        log('Engine is busy, please wait...');
+        throw Exception('Engine is busy. Please wait a moment.');
       }
 
-      // Enable/disable video based on call type
-      if (callType == CallType.video) {
-        await _engine!.enableVideo();
-        await _engine!.startPreview();
-        log('Video enabled and preview started');
-      } else {
-        await _engine!.disableVideo();
-        log('Video disabled for audio call');
+      _isEngineBusy = true;
+
+      try {
+        // Ensure engine is initialized
+        if (!_engineInitialized || _engine == null) {
+          await initializeEngine();
+        }
+
+        // Reset any previous state
+        await _resetCallState();
+
+        final user = context.read<UserManager>().currentUser!;
+
+        // Set up the current call model
+        _currentCall = CallModel(
+          callId: const Uuid().v4(),
+          channelId: channelId,
+          callerId: user.userId!,
+          callerName: user.name!,
+          callerImage: user.profilePicture,
+          receiverId: receiverId,
+          receiverName: receiverName,
+          receiverImage: receiverProfileImage,
+          type: callType,
+          timestamp: DateTime.now(),
+          state: CallState.calling,
+          isIncoming: false,
+        );
+
+        _callState = CallState.calling;
+        notifyListeners();
+
+        if (_joined && _engine != null) {
+          log('Already in a channel, leaving...');
+          await _engine!.leaveChannel();
+          await Future.delayed(
+            const Duration(milliseconds: 800),
+          ); // wait for clean state
+          _joined = false;
+        }
+
+        // Enable/disable video based on call type
+        if (callType == CallType.video) {
+          await _engine!.enableVideo();
+          await _engine!.startPreview();
+          log('Video enabled and preview started');
+        } else {
+          await _engine!.disableVideo();
+          log('Video disabled for audio call');
+        }
+
+        // Set client role
+        await _engine!.setClientRole(
+          role: ClientRoleType.clientRoleBroadcaster,
+        );
+        log('Client role set to broadcaster');
+
+        // Ensure channel is completely reset before joining
+        await Future.delayed(const Duration(milliseconds: 200));
+        await _joinChannel(token, channelId, user.userId!);
+
+        log('Join channel initiated');
+        await _createCallDocument(context, user);
+        log('Call document created');
+      } catch (e) {
+        log('Error starting call: $e');
+        _callState = CallState.failed;
+        _currentCall = null;
+        _isEngineBusy = false;
+        notifyListeners();
+        rethrow;
+      } finally {
+        _isEngineBusy = false;
       }
-
-      // Set client role
-      await _engine!.setClientRole(role: ClientRoleType.clientRoleBroadcaster);
-      log('Client role set to broadcaster');
-
-      // Ensure channel is completely reset before joining
-      await Future.delayed(const Duration(milliseconds: 200));
-      await _joinChannel(token, channelId, user.userId!);
-
-      log('Join channel initiated');
-      await _createCallDocument(context, user);
-      log('Call document created');
-    } catch (e) {
-      log('Error starting call: $e');
-      _callState = CallState.failed;
-      _currentCall = null;
-      _isEngineBusy = false;
-      notifyListeners();
-      rethrow;
-    } finally {
-      _isEngineBusy = false;
-    }
+    });
   }
 
   int _generateAgoraUid(String uid) {
@@ -303,37 +330,39 @@ class CallProvider extends ChangeNotifier {
   }
 
   Future<void> _joinChannel(String token, String channelId, String uid) async {
-    try {
-      log('Joining channel: $channelId');
+    await _withEngineLock(() async {
+      try {
+        log('Joining channel: $channelId');
 
-      if (_joined) {
-        log('Already joined to a channel, forcing leave...');
-        await _engine!.leaveChannel();
-        await Future.delayed(const Duration(milliseconds: 1000));
+        if (_joined) {
+          log('Already joined to a channel, forcing leave...');
+          await _engine!.leaveChannel();
+          await Future.delayed(const Duration(milliseconds: 1000));
+          _joined = false;
+        }
+
+        int agoraUid = _generateAgoraUid(uid);
+        log('Generated Agora UID: $agoraUid');
+
+        // Join with proper state management
+        await _engine!.joinChannel(
+          token: token,
+          channelId: channelId,
+          uid: agoraUid,
+          options: ChannelMediaOptions(
+            channelProfile: ChannelProfileType.channelProfileCommunication,
+            clientRoleType: ClientRoleType.clientRoleBroadcaster,
+          ),
+        );
+
+        log('Join channel request sent successfully');
+      } catch (e) {
+        log('Error joining channel: $e');
+        // Reset state on error
         _joined = false;
+        rethrow;
       }
-
-      int agoraUid = _generateAgoraUid(uid);
-      log('Generated Agora UID: $agoraUid');
-
-      // Join with proper state management
-      await _engine!.joinChannel(
-        token: token,
-        channelId: channelId,
-        uid: agoraUid,
-        options: ChannelMediaOptions(
-          channelProfile: ChannelProfileType.channelProfileCommunication,
-          clientRoleType: ClientRoleType.clientRoleBroadcaster,
-        ),
-      );
-
-      log('Join channel request sent successfully');
-    } catch (e) {
-      log('Error joining channel: $e');
-      // Reset state on error
-      _joined = false;
-      rethrow;
-    }
+    });
   }
 
   Future<void> _createCallDocument(
@@ -414,52 +443,56 @@ class CallProvider extends ChangeNotifier {
     required CallModel call,
     required String token,
   }) async {
-    log('Accepting incoming call...');
+    await _withEngineLock(() async {
+      log('Accepting incoming call...');
 
-    // Ensure engine is initialized
-    if (!_engineInitialized || _engine == null) {
-      await initializeEngine();
-    }
-
-    // Reset any previous state
-    await _resetCallState();
-
-    _currentCall = call;
-    _currentCall!.state = CallState.connected;
-    _callState = CallState.connected;
-
-    final user = context.read<UserManager>().currentUser!;
-
-    try {
-      // Enable video if video call
-      if (call.type == CallType.video) {
-        await _engine!.enableVideo();
-        await _engine!.startPreview();
-        log('Video enabled for incoming video call');
+      // Ensure engine is initialized
+      if (!_engineInitialized || _engine == null) {
+        await initializeEngine();
       }
 
-      await _engine!.setClientRole(role: ClientRoleType.clientRoleBroadcaster);
-      await _joinChannel(token, call.channelId, user.userId!);
+      // Reset any previous state
+      await _resetCallState();
 
-      // Update call document
-      await FirebaseFirestore.instance
-          .collection('globiliveCalls')
-          .doc(call.callId)
-          .update({
-            'state': 'accepted',
-            'answeredAt': FieldValue.serverTimestamp(),
-          });
+      _currentCall = call;
+      _currentCall!.state = CallState.connected;
+      _callState = CallState.connected;
 
-      _startCallTimer();
-      log('Incoming call accepted successfully');
-    } catch (e) {
-      log('Error accepting incoming call: $e');
-      _callState = CallState.failed;
-      _currentCall = null;
-      rethrow;
-    } finally {
-      notifyListeners();
-    }
+      final user = context.read<UserManager>().currentUser!;
+
+      try {
+        // Enable video if video call
+        if (call.type == CallType.video) {
+          await _engine!.enableVideo();
+          await _engine!.startPreview();
+          log('Video enabled for incoming video call');
+        }
+
+        await _engine!.setClientRole(
+          role: ClientRoleType.clientRoleBroadcaster,
+        );
+        await _joinChannel(token, call.channelId, user.userId!);
+
+        // Update call document
+        await FirebaseFirestore.instance
+            .collection('globiliveCalls')
+            .doc(call.callId)
+            .update({
+              'state': 'accepted',
+              'answeredAt': FieldValue.serverTimestamp(),
+            });
+
+        _startCallTimer();
+        log('Incoming call accepted successfully');
+      } catch (e) {
+        log('Error accepting incoming call: $e');
+        _callState = CallState.failed;
+        _currentCall = null;
+        rethrow;
+      } finally {
+        notifyListeners();
+      }
+    });
   }
 
   void _rejectIncomingCall() {
@@ -505,64 +538,66 @@ class CallProvider extends ChangeNotifier {
   }
 
   Future<void> endCall() async {
-    log('Ending call...');
+    await _withEngineLock(() async {
+      log('Ending call...');
 
-    if (_currentCall == null && _callState == CallState.idle) {
-      log('No active call to end');
-      return;
-    }
-
-    try {
-      // Stop call timer first
-      _stopCallTimer();
-
-      // Cancel Firestore subscription
-      _callSubscription?.cancel();
-      _callSubscription = null;
-
-      // Update Firestore call document if we have a call
-      if (_currentCall != null) {
-        log('Updating Firestore call document...');
-        await FirebaseFirestore.instance
-            .collection('globiliveCalls')
-            .doc(_currentCall!.callId)
-            .update({
-              'state': 'ended',
-              'endedAt': FieldValue.serverTimestamp(),
-              'duration': _callDuration,
-            });
+      if (_currentCall == null && _callState == CallState.idle) {
+        log('No active call to end');
+        return;
       }
 
-      // Leave Agora channel if joined
-      if (_joined && _engine != null) {
-        log('Leaving Agora channel...');
-        try {
-          await _engine!.leaveChannel();
-          await Future.delayed(
-            const Duration(milliseconds: 300),
-          ); // Wait for cleanup
-        } catch (e) {
-          log('Error leaving channel: $e');
+      try {
+        // Stop call timer first
+        _stopCallTimer();
+
+        // Cancel Firestore subscription
+        _callSubscription?.cancel();
+        _callSubscription = null;
+
+        // Update Firestore call document if we have a call
+        if (_currentCall != null) {
+          log('Updating Firestore call document...');
+          await FirebaseFirestore.instance
+              .collection('globiliveCalls')
+              .doc(_currentCall!.callId)
+              .update({
+                'state': 'ended',
+                'endedAt': FieldValue.serverTimestamp(),
+                'duration': _callDuration,
+              });
         }
-        _joined = false;
-      }
 
-      // Stop preview if video call
-      if (_engine != null) {
-        try {
-          await _engine!.stopPreview();
-        } catch (e) {
-          log('Error stopping preview: $e');
+        // Leave Agora channel if joined
+        if (_joined && _engine != null) {
+          log('Leaving Agora channel...');
+          try {
+            await _engine!.leaveChannel();
+            await Future.delayed(
+              const Duration(milliseconds: 300),
+            ); // Wait for cleanup
+          } catch (e) {
+            log('Error leaving channel: $e');
+          }
+          _joined = false;
         }
-      }
 
-      log('Call ended successfully');
-    } catch (e) {
-      log('Error ending call: $e');
-    } finally {
-      // Always cleanup local state
-      _cleanupCall();
-    }
+        // Stop preview if video call
+        if (_engine != null) {
+          try {
+            await _engine!.stopPreview();
+          } catch (e) {
+            log('Error stopping preview: $e');
+          }
+        }
+
+        log('Call ended successfully');
+      } catch (e) {
+        log('Error ending call: $e');
+      } finally {
+        // Always cleanup local state
+        _cleanupCall();
+      }
+    });
   }
 
   Future<void> _sendCallMessage() async {
@@ -918,7 +953,6 @@ class CallProvider extends ChangeNotifier {
   }
 }
 
-// Helper class for navigation context
 class NavigationService {
   static final GlobalKey<NavigatorState> navigatorKey =
       GlobalKey<NavigatorState>();

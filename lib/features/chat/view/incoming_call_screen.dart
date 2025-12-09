@@ -3,15 +3,13 @@ import 'package:flutter/material.dart';
 import 'package:globilive/firebase_services/services/firebase_messaging_services.dart';
 import 'package:globilive/routes/app_routes_names.dart';
 import 'package:globilive/firebase_services/providers/call_provider.dart';
+import 'package:globilive/widgets/custom_snackbar.dart';
 import 'package:provider/provider.dart';
 
 class IncomingCallScreen extends StatefulWidget {
   final Map<String, dynamic> callData;
 
-  const IncomingCallScreen({
-    super.key,
-    required this.callData,
-  });
+  const IncomingCallScreen({super.key, required this.callData});
 
   @override
   State<IncomingCallScreen> createState() => _IncomingCallScreenState();
@@ -34,7 +32,7 @@ class _IncomingCallScreenState extends State<IncomingCallScreen> {
       setState(() {
         _ringDuration++;
       });
-      
+
       // Auto decline after 45 seconds
       if (_ringDuration >= 45) {
         _declineCall(autoMissed: true);
@@ -45,13 +43,15 @@ class _IncomingCallScreenState extends State<IncomingCallScreen> {
   Future<void> _acceptCall() async {
     if (_isHandlingCall) return;
     _isHandlingCall = true;
-    
+
     try {
       _ringTimer?.cancel();
-      
+
       // Cancel notification
-      await FirebaseMessagingServices.cancelCallNotification(widget.callData['callId']);
-      
+      await FirebaseMessagingServices.cancelCallNotification(
+        widget.callData['callId'],
+      );
+
       // Navigate to call screen
       Navigator.pushReplacementNamed(
         context,
@@ -76,26 +76,23 @@ class _IncomingCallScreenState extends State<IncomingCallScreen> {
   Future<void> _declineCall({bool autoMissed = false}) async {
     if (_isHandlingCall) return;
     _isHandlingCall = true;
-    
+
     try {
       _ringTimer?.cancel();
-      
+
       // Cancel notification
-      await FirebaseMessagingServices.cancelCallNotification(widget.callData['callId']);
-      
+      await FirebaseMessagingServices.cancelCallNotification(
+        widget.callData['callId'],
+      );
+
       // Update call status in Firestore
       final callProvider = context.read<CallProvider>();
       await callProvider.rejectIncomingCall();
-      
+
       if (!autoMissed) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Call declined'),
-            duration: Duration(seconds: 2),
-          ),
-        );
+        showSnackbar(message: 'Call declined');
       }
-      
+
       Navigator.pop(context);
     } catch (e) {
       _isHandlingCall = false;
@@ -106,7 +103,7 @@ class _IncomingCallScreenState extends State<IncomingCallScreen> {
   @override
   Widget build(BuildContext context) {
     final isVideoCall = widget.callData['callType'] == 'video';
-    
+
     return WillPopScope(
       onWillPop: () async => false,
       child: Scaffold(
@@ -128,11 +125,16 @@ class _IncomingCallScreenState extends State<IncomingCallScreen> {
                         ),
                         child: CircleAvatar(
                           radius: 60,
-                          backgroundImage: widget.callData['callerImage'] != null
+                          backgroundImage:
+                              widget.callData['callerImage'] != null
                               ? NetworkImage(widget.callData['callerImage']!)
                               : null,
                           child: widget.callData['callerImage'] == null
-                              ? const Icon(Icons.person, size: 50, color: Colors.white)
+                              ? const Icon(
+                                  Icons.person,
+                                  size: 50,
+                                  color: Colors.white,
+                                )
                               : null,
                         ),
                       ),
@@ -148,18 +150,24 @@ class _IncomingCallScreenState extends State<IncomingCallScreen> {
                       const SizedBox(height: 10),
                       Text(
                         isVideoCall ? 'Video Call' : 'Audio Call',
-                        style: const TextStyle(color: Colors.white70, fontSize: 18),
+                        style: const TextStyle(
+                          color: Colors.white70,
+                          fontSize: 18,
+                        ),
                       ),
                       const SizedBox(height: 20),
                       Text(
                         'Ringing... ${_ringDuration}s',
-                        style: const TextStyle(color: Colors.white54, fontSize: 16),
+                        style: const TextStyle(
+                          color: Colors.white54,
+                          fontSize: 16,
+                        ),
                       ),
                     ],
                   ),
                 ),
               ),
-              
+
               Padding(
                 padding: const EdgeInsets.only(bottom: 50),
                 child: Row(
@@ -215,10 +223,7 @@ class _IncomingCallScreenState extends State<IncomingCallScreen> {
           ),
         ),
         const SizedBox(height: 10),
-        Text(
-          label,
-          style: const TextStyle(color: Colors.white, fontSize: 14),
-        ),
+        Text(label, style: const TextStyle(color: Colors.white, fontSize: 14)),
       ],
     );
   }

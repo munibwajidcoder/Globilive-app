@@ -36,7 +36,6 @@ void main() async {
   if (user != null) {
     await UserManager().refreshUser();
     log("🔐 Logged in as $user");
-
     await FirebaseMessagingServices.init(user.uid);
     await FirebaseMessagingServices.updateUserToken(user.uid);
     FirebaseMessagingServices.listenTokenRefresh(user.uid);

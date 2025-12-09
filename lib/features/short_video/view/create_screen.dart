@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
+import 'package:globilive/widgets/custom_snackbar.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 class CreateScreen extends StatelessWidget {
@@ -466,9 +467,7 @@ class _CreateScreenBodyState extends State<CreateScreenBody> {
   }
 
   void _onDraftsTap(BuildContext context) {
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('No drafts yet')));
+    showSnackbar(message: 'Drafts feature is not implemented yet.');
   }
 
   void _onTemplateTap(BuildContext context, Map<String, String> item) {
@@ -510,10 +509,8 @@ class _CreateScreenBodyState extends State<CreateScreenBody> {
                             child: ElevatedButton(
                               onPressed: () {
                                 Navigator.pop(context);
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text('Template applied'),
-                                  ),
+                                showSnackbar(
+                                  message: 'Using template: ${item['title']}',
                                 );
                               },
                               child: Text('Use'),
