@@ -85,55 +85,57 @@ class CallProvider extends ChangeNotifier {
   CallProvider(BuildContext context) {
     // Don't initialize here, initialize when needed
   }
-  Future<void> _withEngineLock(Future<void> Function() action) async {
-    if (_isEngineBusy) return;
-    _isEngineBusy = true;
-    try {
-      await action();
-    } finally {
-      _isEngineBusy = false;
-    }
+Future<T> _engineLock<T>(Future<T> Function() action) async {
+  while (_isEngineBusy) {
+    await Future.delayed(const Duration(milliseconds: 100));
   }
+  _isEngineBusy = true;
+
+  try {
+    return await action();
+  } finally {
+    _isEngineBusy = false;
+  }
+}
+
 
   Future<void> initializeEngine() async {
-    await _withEngineLock(() async {
-      if (_engineInitialized && _engine != null) {
-        return;
-      }
+    if (_engineInitialized && _engine != null) {
+      return;
+    }
 
-      try {
-        await dotenv.load(fileName: "agora_token_server/.env");
+    try {
+      await dotenv.load(fileName: "agora_token_server/.env");
 
-        // Release previous engine if exists
-        await _releaseEngine();
+      // Release previous engine if exists
+      await _releaseEngine();
 
-        _engine = createAgoraRtcEngine();
+      _engine = createAgoraRtcEngine();
 
-        await _engine!.initialize(
-          RtcEngineContext(
-            appId: dotenv.env['APP_ID'] ?? '',
-            channelProfile: ChannelProfileType.channelProfileLiveBroadcasting,
-          ),
-        );
+      await _engine!.initialize(
+        RtcEngineContext(
+          appId: dotenv.env['APP_ID'] ?? '',
+          channelProfile: ChannelProfileType.channelProfileLiveBroadcasting,
+        ),
+      );
 
-        _setupEventHandlers();
-        await _engine!.enableAudio();
-        await _engine!.setAudioProfile(
-          profile: AudioProfileType.audioProfileDefault,
-          scenario: AudioScenarioType.audioScenarioChatroom,
-        );
+      _setupEventHandlers();
+      await _engine!.enableAudio();
+      await _engine!.setAudioProfile(
+        profile: AudioProfileType.audioProfileDefault,
+        scenario: AudioScenarioType.audioScenarioChatroom,
+      );
 
-        // Disable video by default (will be enabled for video calls)
-        await _engine!.disableVideo();
+      // Disable video by default (will be enabled for video calls)
+      await _engine!.disableVideo();
 
-        _engineInitialized = true;
-        log('Agora engine initialized successfully');
-      } catch (e) {
-        log('Error initializing Agora engine: $e');
-        _engineInitialized = false;
-        rethrow;
-      }
-    });
+      _engineInitialized = true;
+      log('Agora engine initialized successfully');
+    } catch (e) {
+      log('Error initializing Agora engine: $e');
+      _engineInitialized = false;
+      rethrow;
+    }
   }
 
   void _setupEventHandlers() {
@@ -205,24 +207,12 @@ class CallProvider extends ChangeNotifier {
       log('Cannot start call: incoming call is active');
       return;
     }
-
-    // Generate consistent channel ID based on users
-    final user = context.read<UserManager>().currentUser!;
-    final channelId = [user.userId, receiverId].join("_");
-    await _withEngineLock(() async {
+    await _engineLock(() async {
       log('Starting call...');
       if (_lastCallEndTime != null &&
           DateTime.now().difference(_lastCallEndTime!).inSeconds < 2) {
         throw Exception('Please wait 2 seconds before making another call');
       }
-
-      if (_isEngineBusy) {
-        log('Engine is busy, please wait...');
-        throw Exception('Engine is busy. Please wait a moment.');
-      }
-
-      _isEngineBusy = true;
-
       try {
         // Ensure engine is initialized
         if (!_engineInitialized || _engine == null) {
@@ -312,16 +302,10 @@ class CallProvider extends ChangeNotifier {
 
   Future<void> safeReinitializeEngine() async {
     log('Safely reinitializing engine...');
-
     try {
-      // First, ensure we're completely cleaned up
       await disposeEngine();
-
-      // Wait a bit for cleanup to complete
       await Future.delayed(const Duration(milliseconds: 200));
-
       await initializeEngine();
-
       log('Engine reinitialized successfully');
     } catch (e) {
       log('Error reinitializing engine: $e');
@@ -330,39 +314,37 @@ class CallProvider extends ChangeNotifier {
   }
 
   Future<void> _joinChannel(String token, String channelId, String uid) async {
-    await _withEngineLock(() async {
-      try {
-        log('Joining channel: $channelId');
+    try {
+      log('Joining channel: $channelId');
 
-        if (_joined) {
-          log('Already joined to a channel, forcing leave...');
-          await _engine!.leaveChannel();
-          await Future.delayed(const Duration(milliseconds: 1000));
-          _joined = false;
-        }
-
-        int agoraUid = _generateAgoraUid(uid);
-        log('Generated Agora UID: $agoraUid');
-
-        // Join with proper state management
-        await _engine!.joinChannel(
-          token: token,
-          channelId: channelId,
-          uid: agoraUid,
-          options: ChannelMediaOptions(
-            channelProfile: ChannelProfileType.channelProfileCommunication,
-            clientRoleType: ClientRoleType.clientRoleBroadcaster,
-          ),
-        );
-
-        log('Join channel request sent successfully');
-      } catch (e) {
-        log('Error joining channel: $e');
-        // Reset state on error
+      if (_joined) {
+        log('Already joined to a channel, forcing leave...');
+        await _engine!.leaveChannel();
+        await Future.delayed(const Duration(milliseconds: 1000));
         _joined = false;
-        rethrow;
       }
-    });
+
+      int agoraUid = _generateAgoraUid(uid);
+      log('Generated Agora UID: $agoraUid');
+
+      // Join with proper state management
+      await _engine!.joinChannel(
+        token: token,
+        channelId: channelId,
+        uid: agoraUid,
+        options: ChannelMediaOptions(
+          channelProfile: ChannelProfileType.channelProfileCommunication,
+          clientRoleType: ClientRoleType.clientRoleBroadcaster,
+        ),
+      );
+
+      log('Join channel request sent successfully');
+    } catch (e) {
+      log('Error joining channel: $e');
+      // Reset state on error
+      _joined = false;
+      rethrow;
+    }
   }
 
   Future<void> _createCallDocument(
@@ -443,7 +425,7 @@ class CallProvider extends ChangeNotifier {
     required CallModel call,
     required String token,
   }) async {
-    await _withEngineLock(() async {
+    await _engineLock(() async {
       log('Accepting incoming call...');
 
       // Ensure engine is initialized
@@ -538,7 +520,7 @@ class CallProvider extends ChangeNotifier {
   }
 
   Future<void> endCall() async {
-    await _withEngineLock(() async {
+    await _engineLock(() async {
       log('Ending call...');
 
       if (_currentCall == null && _callState == CallState.idle) {
@@ -902,41 +884,28 @@ class CallProvider extends ChangeNotifier {
 
   Future<void> prepareForNewCall() async {
     log('Preparing for new call...');
-
     if (_isEngineBusy) {
       log('Engine is busy, waiting...');
       await Future.delayed(const Duration(milliseconds: 500));
     }
-
     _isEngineBusy = true;
-
     try {
-      // If in any call state, end it properly
       if (_callState != CallState.idle && _currentCall != null) {
         log('Ending previous call before new call');
         await endCall();
-        await Future.delayed(
-          const Duration(milliseconds: 1000),
-        ); // Important delay
+        await Future.delayed(const Duration(milliseconds: 1000));
       }
-
-      // Reset all state
       await _resetCallState();
-
-      // Ensure engine is initialized
       if (!_engineInitialized) {
         log('Engine not initialized, initializing...');
         await initializeEngine();
       }
-
-      // Leave channel if somehow still joined
       if (_joined && _engine != null) {
         log('Still joined to channel, leaving...');
         await _engine!.leaveChannel();
         await Future.delayed(const Duration(milliseconds: 500));
         _joined = false;
       }
-
       log('Preparation completed successfully');
     } catch (e) {
       log('Error in prepareForNewCall: $e');

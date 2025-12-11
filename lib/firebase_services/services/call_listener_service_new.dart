@@ -75,7 +75,6 @@ class CallListenerService {
     BuildContext context,
   ) {
     try {
-      // Throttle incoming calls - prevent multiple rapid calls
       final now = DateTime.now();
       if (_lastCallTime != null &&
           now.difference(_lastCallTime!).inSeconds < 2) {

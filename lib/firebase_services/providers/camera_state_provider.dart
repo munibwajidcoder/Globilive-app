@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:globilive/firebase_services/services/camera_service.dart';
 import 'package:globilive/firebase_services/providers/recording_provider.dart';
+import 'package:permission_handler/permission_handler.dart';
 
 enum CameraMode { video15s, video30s, video60s, photo }
 
@@ -27,7 +28,7 @@ class CameraStateProvider extends ChangeNotifier {
   double _recordingSpeed = 1.0;
   int _timerSeconds = 0;
   bool _beautyModeEnabled = false;
-  ResolutionPreset _currentPreset = ResolutionPreset.high;
+  ResolutionPreset _currentPreset = ResolutionPreset.low;
 
   // Lifecycle & concurrency guards
   bool _isDisposed = false;
@@ -43,54 +44,74 @@ class CameraStateProvider extends ChangeNotifier {
   bool get beautyModeEnabled => _beautyModeEnabled;
   ResolutionPreset get currentPreset => _currentPreset;
   set currentPreset(ResolutionPreset preset) => _currentPreset = preset;
-  CameraController? get cameraController => _cameraService.cameraController;
   bool get isCameraInitialized =>
       _cameraService.cameraController?.value.isInitialized ?? false;
 
   bool get isDisposed => _isDisposed;
   bool get isRecording => _isRecording;
+  Map<String, dynamic>? _selectedAudio;
+  Map<String, dynamic>? get selectedAudio => _selectedAudio;
 
-  // Safely notify listeners: if the framework is currently in a frame
-  // callback or layout phase, schedule the notification after the frame
-  // to avoid "setState() or markNeedsBuild() called when widget tree was locked".
+  void setSelectedAudio(Map<String, dynamic>? audio) {
+    if (_isDisposed) return;
+    _selectedAudio = audio;
+    _safeNotify();
+  }
+
+  void clearSelectedAudio() {
+    if (_isDisposed) return;
+    _selectedAudio = null;
+    _safeNotify();
+  }
+
   void _safeNotify() {
+    if (_isDisposed) return;
+    if (_cameraService.isDisposed) return;
+
     try {
-      final phase = SchedulerBinding.instance.schedulerPhase;
-      if (phase == SchedulerPhase.idle) {
+      if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.idle) {
         notifyListeners();
       } else {
         SchedulerBinding.instance.addPostFrameCallback((_) {
-          try {
+          if (!_isDisposed && !_cameraService.isDisposed) {
             notifyListeners();
-          } catch (_) {}
+          }
         });
       }
-    } catch (_) {
-      // Fallback: try to notify directly if scheduling fails
-      try {
-        notifyListeners();
-      } catch (_) {}
-    }
+    } catch (_) {}
   }
 
-  /// Initialize the camera via CameraService. Safe to call multiple times.
+  Future<bool> requestCameraAndMicPermissions() async {
+    var statuses = await [Permission.camera, Permission.microphone].request();
+
+    return statuses[Permission.camera]!.isGranted &&
+        statuses[Permission.microphone]!.isGranted;
+  }
+
   Future<void> initializeCamera() async {
     if (_isDisposed) return;
 
     // Prevent concurrent initializations
     if (_isInitializing) {
-      // Wait until initialization completes (or is cancelled by dispose)
-      while (_isInitializing && !_isDisposed) {
-        await Future.delayed(const Duration(milliseconds: 50));
-      }
+      // Wait until initialization completes
+      log('CameraProvider: Already initializing, waiting...');
+      await Future.delayed(const Duration(milliseconds: 100));
       return;
     }
 
     _isInitializing = true;
     try {
-      await _cameraService.initializeCamera();
+      log('CameraProvider: Initializing camera via service...');
+      if (await requestCameraAndMicPermissions()) {
+        // Initialize camera controller and start recording
+        await _cameraService.initializeCamera();
+      } else {
+        // Inform user
+        print("Camera or microphone permission denied!");
+        // Optionally show a snackbar or dialog
+      }
     } catch (e, st) {
-      log('Error in provider initializeCamera: $e\n$st');
+      log('CameraProvider: Error in initializeCamera: $e\n$st');
       rethrow;
     } finally {
       _isInitializing = false;
@@ -236,43 +257,6 @@ class CameraStateProvider extends ChangeNotifier {
     }
   }
 
-  Future<File?> startStopVideoRecording() async {
-    if (cameraController == null || !cameraController!.value.isInitialized) {
-      throw Exception('Camera not ready');
-    }
-
-    // Already recording → stop
-    if (cameraController!.value.isRecordingVideo) {
-      final file = await cameraController!.stopVideoRecording();
-      // Wait a tiny bit to let camera release surfaces
-      await Future.delayed(const Duration(milliseconds: 100));
-      return File(file.path);
-    }
-
-    // Start recording
-    try {
-      await cameraController!.startVideoRecording();
-      return null;
-    } catch (e) {
-      log('Error starting recording: $e');
-
-      // Fallback: reinitialize camera with lower resolution
-      final fallbackPresets = [ResolutionPreset.medium, ResolutionPreset.low];
-      for (final preset in fallbackPresets) {
-        if (preset == currentPreset) continue;
-        try {
-          currentPreset = preset;
-          await initializeCamera();
-          await cameraController!.startVideoRecording();
-          return null;
-        } catch (_) {
-          continue;
-        }
-      }
-      rethrow;
-    }
-  }
-
   Future<void> refreshCameraPreview() async {
     if (_isDisposed) return;
 
@@ -283,8 +267,7 @@ class CameraStateProvider extends ChangeNotifier {
       // If controller is initialized but preview may be frozen
       if (controller.value.isInitialized && !_isRecording) {
         // Reinitialize controller without fully disposing service
-        await controller.dispose();
-        await _cameraService.initializeCamera();
+        await _cameraService.reinitializeCamera();
         _safeNotify();
       }
     } catch (e) {
@@ -300,11 +283,13 @@ class CameraStateProvider extends ChangeNotifier {
 
     try {
       if (!isCameraInitialized) await initializeCamera();
-
-      await _cameraService.startVideoRecording();
       _isRecording = true;
       _safeNotify();
+      log('CameraProvider: UI state updated, now starting camera service...');
+      // Start the actual recording in the background
+      _cameraService.startVideoRecording();
 
+      // Start the recording provider timer immediately
       recordingProvider.startRecording(
         onAutoStop: () async {
           // Only stop camera here if recording is still active
@@ -323,6 +308,7 @@ class CameraStateProvider extends ChangeNotifier {
     } catch (e) {
       _isRecording = false;
       recordingProvider.stopRecording();
+      log('CameraProvider: Error in startRecording: $e');
       rethrow;
     }
   }
@@ -331,55 +317,141 @@ class CameraStateProvider extends ChangeNotifier {
     RecordingProvider recordingProvider, {
     required ValueChanged<File> onStop,
   }) async {
-    if (_isDisposed || !_isRecording) return;
+    if (_isDisposed) return;
+    if (!_isRecording) {
+      log('CameraProvider: stopRecording called but not recording');
+      return;
+    }
 
     try {
-      // Stop recording only if not already stopped by autoStop
+      log('CameraProvider: Stopping recording...');
+      // Check if camera service is still valid
+      if (_cameraService.isDisposed || !_cameraService.isRecording) {
+        log('CameraProvider: Camera service disposed or not recording');
+        _isRecording = false;
+        _safeNotify();
+        return;
+      }
+
+      // First stop recording in camera service
       _isRecording = false;
-      final file = await _cameraService.stopVideoRecording();
+      final cameraService = _cameraService;
+      final originalFile = await cameraService.stopVideoRecording();
+      File finalFile = originalFile;
+      log('CameraProvider: Recording stopped, file: ${originalFile.path}');
+
+      // Merge audio if selected
+      if (_selectedAudio != null && _selectedAudio!["url"] != null) {
+        try {
+          final audioUrl = _selectedAudio!["url"] as String;
+
+          // 1) Download / prepare audio
+          final prepared = await cameraService.prepareVideoWithAudio(
+            videoFile: originalFile,
+            audioUrl: audioUrl,
+          );
+
+          if (prepared['hasAudio'] == true && prepared['audioFile'] != null) {
+            final audioFile = prepared['audioFile'] as File;
+
+            // 2) Call native Android muxer via existing mergeVideoAndAudio()
+            final mergedFile = await cameraService.mergeVideoAndAudio(
+              videoFile: originalFile,
+              audioFile: audioFile,
+            );
+
+            // If native merge returned a file, use it; otherwise fallback to original
+            if (mergedFile.path.isNotEmpty && await mergedFile.exists()) {
+              finalFile = mergedFile;
+              log('Audio merge completed: ${finalFile.path}');
+            } else {
+              log('Merge returned invalid file, using original video');
+              finalFile = originalFile;
+            }
+          } else {
+            log('No audio prepared (download failed), using original video');
+            finalFile = originalFile;
+          }
+        } catch (e, st) {
+          log('Error merging audio, using original video: $e\n$st');
+          // Keep original file if merge fails
+          finalFile = originalFile;
+        }
+      } else {
+        log('No audio selected, using original video');
+      }
+
       _safeNotify();
 
-      // Stop RecordingProvider safely without triggering its callback twice
+      // Stop recording provider
       await recordingProvider.stopRecording(onAutoStop: () {});
-      onStop(file);
+
+      // Pass the final file (with or without merged audio) to preview
+      onStop(finalFile);
+
+      // Short delay before refreshing preview
       await Future.delayed(const Duration(milliseconds: 100));
       await refreshCameraPreview();
-    } catch (e) {
+    } catch (e, st) {
       _isRecording = false;
-      log('Error stopping recording: $e');
+      log('Error in stopRecording: $e\n$st');
       recordingProvider.stopRecording(onAutoStop: () {});
       rethrow;
     }
   }
 
-  /// Safely dispose camera resources. Can be awaited externally.
+  Future<void> res() async {
+    if (_isDisposed) return;
+
+    try {
+      await _cameraService.resumeCamera();
+    } catch (e) {
+      log('Error resuming camera: $e');
+    }
+    if (!_isDisposed) _safeNotify();
+  }
+
   Future<void> disposeCamera() async {
     if (_isDisposed) return;
-    _isDisposed = true;
-    try {
-      // cancel any ongoing recording first
-      if (_isRecording) {
-        try {
-          await _cameraService.stopVideoRecording();
-        } catch (e) {
-          log('Error stopping ongoing recording during dispose: $e');
-        }
-        _isRecording = false;
-      }
 
+    log('CameraStateProvider: Disposing camera...');
+    _isDisposed = true;
+
+    // Cancel any ongoing operations
+    _isRecording = false;
+    _isInitializing = false;
+
+    try {
       await _cameraService.dispose();
     } catch (e) {
       log('Error disposing camera service: $e');
-    } finally {
-      _safeNotify();
-      log('Camera disposed successfully');
     }
+
+    log('CameraStateProvider: Camera disposed successfully');
   }
 
   @override
   void dispose() {
-    // schedule async cleanup but don't await here
-    disposeCamera();
+    log('CameraStateProvider: dispose() called');
+    if (!_isDisposed) {
+      disposeCamera();
+    }
     super.dispose();
+  }
+
+  CameraController? get cameraController {
+    if (_isDisposed) return null;
+
+    final controller = _cameraService.cameraController;
+    if (controller == null) return null;
+
+    // Additional validation
+    try {
+      if (!controller.value.isInitialized) return null;
+      return controller;
+    } catch (e) {
+      log('CameraController getter error: $e');
+      return null;
+    }
   }
 }

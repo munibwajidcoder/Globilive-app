@@ -25,6 +25,13 @@ class RecordingProvider extends ChangeNotifier {
     return '${minutes.toString().padLeft(2, '0')}:${seconds.toString().padLeft(2, '0')}';
   }
 
+  void setRecording(bool isRecording) {
+    if (_isDisposed) return;
+
+    _isRecording = isRecording;
+    notifyListeners();
+  }
+
   void setDurationIndex(int index) {
     if (_isDisposed) return;
 

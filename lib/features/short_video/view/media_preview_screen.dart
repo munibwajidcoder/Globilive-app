@@ -29,24 +29,35 @@ class _MediaPreviewScreenState extends State<MediaPreviewScreen> {
     if (widget.isVideo) _initializeVideo();
   }
 
-  Future<void> _initializeVideo() async {
-    _videoController = VideoPlayerController.file(widget.mediaFile);
+ Future<void> _initializeVideo() async {
+  try {
+    if (!mounted) return;
 
-    try {
-      await _videoController!.initialize();
+    if (widget.mediaFile.path.startsWith('http')) {
+      // Network video
+      _videoController = VideoPlayerController.network(widget.mediaFile.path);
+    } else {
+      // Local file
+      _videoController = VideoPlayerController.file(widget.mediaFile);
+    }
 
-      if (!mounted) return;
+    await _videoController!.initialize();
 
-      setState(() {});
+    if (!mounted) return;
 
-      await _videoController!.play();
-      _videoController!.setLooping(true);
+    _videoController!.setLooping(true);
+    await _videoController!.play();
 
-      setState(() => _isPlaying = true);
-    } catch (e) {
-      debugPrint("Video init error: $e");
+    setState(() => _isPlaying = true);
+  } catch (e) {
+    debugPrint("Video init error: $e");
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text("Cannot play this video/audio.")),
+      );
     }
   }
+}
 
   @override
   Widget build(BuildContext context) {

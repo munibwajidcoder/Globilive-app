@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:globilive/features/short_video/view/media_preview_screen.dart';
 import 'package:globilive/firebase_services/providers/camera_state_provider.dart';
 import 'package:globilive/firebase_services/providers/recording_provider.dart';
-import 'package:globilive/firebase_services/services/media_services.dart';
 import 'package:globilive/widgets/custom_snackbar.dart';
 import 'package:provider/provider.dart';
 
@@ -168,6 +167,7 @@ class _RecordingTimer extends StatelessWidget {
   }
 }
 
+// ignore: must_be_immutable
 class _MainControls extends StatelessWidget {
   bool _isProcessing = false;
   @override
@@ -274,20 +274,20 @@ class _MainControls extends StatelessWidget {
   ) async {
     final mode = cameraProvider.cameraMode;
 
-    debugPrint('=== CAPTURE HANDLER ===');
-    debugPrint('Mode: $mode');
-    debugPrint('Is Recording: ${recordingProvider.isRecording}');
-    debugPrint('Camera Initialized: ${cameraProvider.isCameraInitialized}');
+    log('=== CAPTURE HANDLER ===');
+    log('Mode: $mode');
+    log('Is Recording: ${recordingProvider.isRecording}');
+    log('Camera Initialized: ${cameraProvider.isCameraInitialized}');
 
     if (_isProcessing) {
-      debugPrint('Already processing, ignoring...');
+      log('Already processing, ignoring...');
       return;
     }
 
     _isProcessing = true;
     try {
       if (mode == CameraMode.photo) {
-        debugPrint('Taking photo...');
+        log('Taking photo...');
         await _capturePhoto(context, cameraProvider);
       } else if ([
         CameraMode.video15s,
@@ -295,10 +295,10 @@ class _MainControls extends StatelessWidget {
         CameraMode.video60s,
       ].contains(mode)) {
         if (recordingProvider.isRecording) {
-          debugPrint('Stopping recording...');
+          log('Stopping recording...');
           await _stopRecording(context, cameraProvider, recordingProvider);
         } else {
-          debugPrint('Starting recording...');
+          log('Starting recording...');
           await _startRecording(context, recordingProvider);
         }
       }
@@ -306,7 +306,7 @@ class _MainControls extends StatelessWidget {
       log('Error in capture handler: $e');
     } finally {
       _isProcessing = false;
-      debugPrint('Capture handler finished');
+      log('Capture handler finished');
     }
   }
 
@@ -348,36 +348,30 @@ class _MainControls extends StatelessWidget {
       listen: false,
     );
 
-    // Add debug print to see what's happening
-    debugPrint('Attempting to start recording...');
-    debugPrint('Camera initialized: ${cameraProvider.isCameraInitialized}');
-    debugPrint('Already recording: ${recordingProvider.isRecording}');
-
     if (!cameraProvider.isCameraInitialized) {
-      showSnackbar(message: 'Camera not initialized');
-      return;
+      showSnackbar(message: 'Initializing camera...');
+      await cameraProvider.initializeCamera();
+      if (!cameraProvider.isCameraInitialized) {
+        showSnackbar(message: 'Failed to initialize camera');
+        return;
+      }
     }
+    recordingProvider.setRecording(true);
 
     try {
-      debugPrint('Calling cameraProvider.startRecording...');
-
       await cameraProvider.startRecording(
         recordingProvider,
         onStop: (file) async {
-          debugPrint('Recording finished, file: ${file.path}');
+          log('Recording finished, file: ${file.path}');
           if (context.mounted) {
             await _showPreview(context, file, isVideo: true);
           }
         },
       );
-
-      debugPrint('Recording started successfully');
+      log('Recording started successfully');
     } catch (e) {
-      debugPrint("Error starting video recording: $e");
-
-      // Ensure recording state is reset
-      await recordingProvider.stopRecording();
-
+      log("Error starting video recording: $e");
+      await recordingProvider.stopRecording(); // reset state if failed
       if (context.mounted) {
         showSnackbar(message: 'Failed to start recording: ${e.toString()}');
       }

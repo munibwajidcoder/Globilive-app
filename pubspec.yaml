@@ -88,7 +88,6 @@ dependencies:
   googleapis_auth: ^1.6.0
   animated_search_bar: ^2.8.0
   crypto: ^3.0.3
-  video_player: ^2.10.1
 
 
 dev_dependencies:

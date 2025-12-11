@@ -1,3 +1,9 @@
+import 'dart:io';
+
+import 'package:audioplayers/audioplayers.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:globilive/features/audio_live_stream/view/select_seats_audio_stream_screen.dart';
 import 'package:globilive/features/go_live/models/stream_type_model.dart';
@@ -5,7 +11,9 @@ import 'package:globilive/features/multi_guest_stream/view/select_seats_multi_gu
 import 'package:globilive/features/short_video/view/post_create_live_screen.dart';
 import 'package:globilive/features/single_live_stream/view/streamer/streamer_single_live_stream_screen.dart';
 import 'package:globilive/firebase_services/providers/user_manager.dart';
+import 'package:globilive/widgets/custom_snackbar.dart';
 import 'package:lucide_icons/lucide_icons.dart';
+import 'package:uuid/uuid.dart';
 
 class ChooseStreamTypeScreen extends StatefulWidget {
   const ChooseStreamTypeScreen({super.key});
@@ -15,6 +23,130 @@ class ChooseStreamTypeScreen extends StatefulWidget {
 }
 
 class _ChooseStreamTypeScreenState extends State<ChooseStreamTypeScreen> {
+  File? pickedAudioFile;
+  String? pickedAudioName;
+  Duration? pickedAudioDuration;
+
+  /// Call this on FloatingActionButton
+  Future<void> previewAudio(BuildContext context) async {
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['mp3', 'wav', 'aac', 'm4a'],
+    );
+    if (result == null) return;
+
+    pickedAudioFile = File(result.files.single.path!);
+    pickedAudioName = result.files.single.name;
+
+    final player = AudioPlayer();
+    await player.setSourceDeviceFile(pickedAudioFile!.path);
+
+    pickedAudioDuration = await player.getDuration() ?? Duration.zero;
+
+    if (!context.mounted) return;
+
+    showDialog(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: Text("Preview Audio"),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(pickedAudioName!),
+            SizedBox(height: 12),
+            StreamBuilder<Duration>(
+              stream: player.onPositionChanged,
+              builder: (context, snapshot) {
+                final pos = snapshot.data ?? Duration.zero;
+                return Text(
+                  "${pos.inMinutes}:${(pos.inSeconds % 60).toString().padLeft(2, '0')} / "
+                  "${pickedAudioDuration!.inMinutes}:${(pickedAudioDuration!.inSeconds % 60).toString().padLeft(2, '0')}",
+                );
+              },
+            ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                IconButton(
+                  icon: Icon(Icons.play_arrow),
+                  onPressed: () => player.resume(),
+                ),
+                IconButton(
+                  icon: Icon(Icons.pause),
+                  onPressed: () => player.pause(),
+                ),
+              ],
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              player.stop();
+              Navigator.pop(context);
+            },
+            child: Text("Cancel"),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              player.stop();
+              Navigator.pop(context);
+              await uploadAudio(context);
+            },
+            child: Text("Upload"),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Upload function, uses the picked audio and duration
+  Future<void> uploadAudio(BuildContext context) async {
+    if (pickedAudioFile == null ||
+        pickedAudioName == null ||
+        pickedAudioDuration == null)
+      return;
+
+    try {
+      final userId = UserManager().currentUser!.userId!;
+      final audioId = Uuid().v4();
+      final uniqueName =
+          "${DateTime.now().millisecondsSinceEpoch}_$pickedAudioName";
+
+      final ref = FirebaseStorage.instance.ref().child(
+        "globilive_audio_songs/$uniqueName",
+      );
+      await ref.putFile(pickedAudioFile!);
+      final audioUrl = await ref.getDownloadURL();
+
+      await FirebaseFirestore.instance
+          .collection("globiliveAudio")
+          .doc(audioId)
+          .set({
+            "userId": userId,
+            "audio": {
+              "audioId": audioId,
+              "url": audioUrl,
+              "name": pickedAudioName,
+              "singer": "Karan Aujla",
+              "duration": pickedAudioDuration!.inSeconds,
+            },
+            "uploadedAt": FieldValue.serverTimestamp(),
+          });
+
+      if (!context.mounted) return;
+      showSnackbar(message: "Audio uploaded successfully!");
+    } catch (e) {
+      if (!context.mounted) return;
+      showSnackbar(message: "Error uploading audio: $e");
+    }
+
+    // Clear after upload
+    pickedAudioFile = null;
+    pickedAudioName = null;
+    pickedAudioDuration = null;
+  }
+
   int selectedIndex = -1;
 
   List<StreamTypeOption> getOptions(bool isHost) {
@@ -259,6 +391,11 @@ class _ChooseStreamTypeScreenState extends State<ChooseStreamTypeScreen> {
           ),
         ),
       ),
+      // floatingActionButton: FloatingActionButton(
+      //   onPressed: () => previewAudio(context),
+      //   backgroundColor: Colors.black54,
+      //   child: const Icon(Icons.add, color: Colors.white),
+      // ),
     );
   }
 }

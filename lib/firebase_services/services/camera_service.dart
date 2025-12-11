@@ -2,19 +2,23 @@ import 'dart:async';
 import 'dart:developer';
 import 'dart:io';
 import 'package:camera/camera.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
+
+
+
+
 
 class CameraService {
   static final CameraService _instance = CameraService._internal();
+  static const platform = MethodChannel("video_merger_channel");
   factory CameraService() => _instance;
   CameraService._internal();
 
   CameraController? _cameraController;
   List<CameraDescription>? _cameras;
   CameraLensDirection _currentLensDirection = CameraLensDirection.back;
-
-  // Use medium preset as default for better compatibility
-  ResolutionPreset _currentPreset = ResolutionPreset.medium;
 
   // State management
   bool _isDisposed = false;
@@ -25,31 +29,83 @@ class CameraService {
   bool _isRecording = false;
   bool _isReconfiguring = false;
   File? _lastVideoFile;
+  bool isInitializing = false;
 
-  // Add a flag to track if we're using video mode
-  bool _isInVideoMode = false;
+  bool _isInitializedOnce = false;
 
-  CameraController? get cameraController => _cameraController;
+  CameraController? get cameraController {
+    if (_isDisposed) return null;
+    if (_cameraController == null) return null;
+
+    // Check if controller is actually still valid
+    try {
+      // Access a property to verify controller isn't disposed
+      final _ = _cameraController!.value;
+      return _cameraController;
+    } catch (e) {
+      log('CameraController validation failed: $e');
+      _cameraController = null;
+      return null;
+    }
+  }
+
   List<CameraDescription>? get cameras => _cameras;
   CameraLensDirection get currentLensDirection => _currentLensDirection;
   bool get isRecording => _isRecording;
   bool get isInitialized => _cameraController?.value.isInitialized == true;
   File? get lastVideoFile => _lastVideoFile;
+  bool get isReconfiguring => _isReconfiguring;
+  bool get isDisposed => _isDisposed;
+  bool get isInitializedOnce => _isInitializedOnce;
+
 
   /// Initialize camera with proper error handling and retries
-  Future<void> initializeCamera({bool forVideo = false}) async {
+  Future<void> initializeCamera() async {
     if (_isDisposed) return;
-
-    // Cancel previous initialization if any (only if not already completed)
-    if (_initializationCompleter != null &&
-        !_initializationCompleter!.isCompleted) {
+    if (_cameraController != null) {
       try {
-        _initializationCompleter!.completeError('Cancelled');
-      } catch (_) {}
+        final isInitialized = _cameraController!.value.isInitialized;
+        final sameDirection =
+            _currentLensDirection ==
+            _cameraController!.description.lensDirection;
+
+        if (isInitialized && sameDirection && !_isReconfiguring) {
+          log(
+            'CameraService: Already initialized with same settings, skipping',
+          );
+          return;
+        }
+      } catch (e) {
+        // Controller is disposed or invalid, clear it
+        log('CameraService: Controller invalid, clearing: $e');
+        _cameraController = null;
+      }
     }
+
+    if (isInitializing) {
+      log('CameraService: Already initializing, waiting...');
+      await _initializationCompleter?.future;
+      return;
+    }
+
+    isInitializing = true;
     _initializationCompleter = Completer<void>();
 
     try {
+      log('CameraService: Starting initialization process...');
+
+      // Stop recording if active
+      if (_isRecording) {
+        try {
+          await stopVideoRecording();
+        } catch (e) {
+          log('Error stopping recording during init: $e');
+        }
+      }
+
+      // Dispose old controller properly before creating new one
+      await _safeDisposeController();
+
       _cameras ??= await availableCameras();
 
       if (_cameras!.isEmpty) {
@@ -66,43 +122,150 @@ class CameraService {
         selectedCamera = _cameras!.first;
       }
 
-      // Dispose old controller properly
-      await _safeDisposeController();
-
       // For video recording, use lower resolution for better stability
-      ResolutionPreset preset = forVideo
-          ? ResolutionPreset.medium
-          : _currentPreset;
+      ResolutionPreset preset = ResolutionPreset.low;
 
-      log('Initializing camera with preset: $preset, forVideo: $forVideo');
+      log('CameraService: Creating new controller with preset: $preset');
 
       _cameraController = CameraController(
         selectedCamera,
         preset,
-        enableAudio: true,
+        enableAudio: false,
         imageFormatGroup: ImageFormatGroup.yuv420,
       );
+      try {
+        await _cameraController!.initialize();
+      } catch (e) {
+        log('Camera init failed, retrying with lower resolution: $e');
+        _cameraController = CameraController(
+          selectedCamera,
+          ResolutionPreset.low,
+          enableAudio: false,
+          imageFormatGroup: ImageFormatGroup.yuv420,
+        );
+        await _cameraController!.initialize();
+      }
 
       // Initialize with retry logic
       await _initializeWithRetry();
+      _isInitializedOnce = true;
 
-      _isInVideoMode = forVideo;
-      if (_initializationCompleter != null &&
-          !_initializationCompleter!.isCompleted) {
-        try {
-          _initializationCompleter!.complete();
-        } catch (_) {}
-      }
-    } catch (e) {
-      log('Camera initialization failed: $e');
-      if (_initializationCompleter != null &&
-          !_initializationCompleter!.isCompleted) {
-        try {
-          _initializationCompleter!.completeError(e);
-        } catch (_) {}
-      }
+      log('CameraService: Initialization successful');
+      _initializationCompleter?.complete();
+    } catch (e, stackTrace) {
+      log('CameraService: Initialization failed: $e\n$stackTrace');
+      _cameraController = null;
+      _initializationCompleter?.completeError(e);
       rethrow;
+    } finally {
+      isInitializing = false;
     }
+  }
+
+  Future<void> reinitializeCamera() async {
+    log('CameraService: Reinitializing camera...');
+    await _safeDisposeController();
+    await Future.delayed(Duration(milliseconds: 100)); // Small delay
+    await initializeCamera();
+  }
+
+  Future<void> _safeDisposeController() async {
+    if (_cameraController != null) {
+      final controller = _cameraController!;
+      _cameraController = null; // Clear reference first to prevent use
+
+      try {
+        // Stop recording if active
+        if (_isRecording) {
+          try {
+            await controller.stopVideoRecording();
+            _isRecording = false;
+          } catch (e) {
+            log('Error stopping recording during dispose: $e');
+          }
+        }
+
+        await controller.dispose();
+        log('CameraService: Controller disposed successfully');
+      } catch (e) {
+        log('Error disposing camera controller: $e');
+      }
+    }
+  }
+
+  Future<void> dispose() async {
+    if (_isDisposed) return;
+
+    log('CameraService: Disposing...');
+    _isDisposed = true;
+
+    // Cancel completers
+    try {
+      _initializationCompleter?.completeError('Service disposed');
+      _recordingCompleter?.completeError('Service disposed');
+    } catch (_) {}
+
+    await _safeDisposeController();
+
+    // Clear all references
+    _initializationCompleter = null;
+    _recordingCompleter = null;
+    _lastVideoFile = null;
+
+    log('CameraService: Disposed successfully');
+  }
+
+  Future<Map<String, dynamic>> prepareVideoWithAudio({
+    required File videoFile,
+    required String audioUrl,
+  }) async {
+    try {
+      log('prepareVideoWithAudio: downloading audio from $audioUrl');
+
+      // If local path passed (not http), use it directly
+      File audioFile;
+      if (audioUrl.startsWith('http')) {
+        final response = await http.get(Uri.parse(audioUrl));
+        if (response.statusCode != 200) {
+          throw Exception('Failed to download audio: ${response.statusCode}');
+        }
+
+        final tempDir = await getTemporaryDirectory();
+        final audioPath =
+            '${tempDir.path}/audio_${DateTime.now().millisecondsSinceEpoch}.mp3';
+        audioFile = File(audioPath);
+        await audioFile.writeAsBytes(response.bodyBytes);
+        log('Audio downloaded to: $audioPath');
+      } else {
+        audioFile = File(audioUrl);
+        if (!await audioFile.exists()) {
+          throw Exception('Local audio file not found: $audioUrl');
+        }
+        log('Using local audio file: ${audioFile.path}');
+      }
+
+      return {'videoFile': videoFile, 'audioFile': audioFile, 'hasAudio': true};
+    } catch (e, st) {
+      log('prepareVideoWithAudio error: $e\n$st');
+      return {'videoFile': videoFile, 'audioFile': null, 'hasAudio': false};
+    }
+  }
+
+  Future<File> mergeVideoAndAudio({
+    required File videoFile,
+    required File audioFile,
+  }) async {
+    final tempDir = await getTemporaryDirectory();
+    final outputPath =
+        "${tempDir.path}/merged_${DateTime.now().millisecondsSinceEpoch}.mp4";
+
+    final path = await platform.invokeMethod<String>("mergeVideoAndAudio", {
+      "videoPath": videoFile.path,
+      "audioPath": audioFile.path,
+      "outputPath": outputPath,
+    });
+
+    return File(path!);
   }
 
   Future<void> _initializeWithRetry({int maxRetries = 2}) async {
@@ -158,7 +321,7 @@ class CameraService {
           : CameraLensDirection.back;
 
       // Reinitialize with current mode
-      await initializeCamera(forVideo: _isInVideoMode);
+      await initializeCamera();
     } finally {
       _isReconfiguring = false;
     }
@@ -171,11 +334,6 @@ class CameraService {
     }
 
     try {
-      // Ensure camera is ready for photo
-      if (_isInVideoMode) {
-        await _switchToPhotoMode();
-      }
-
       final xFile = await _cameraController!.takePicture();
       return File(xFile.path);
     } catch (e) {
@@ -187,27 +345,22 @@ class CameraService {
     }
   }
 
-  /// Start video recording with freeze prevention
   Future<void> startVideoRecording() async {
-    if (!isInitialized || _isRecording || _isReconfiguring) {
-      throw Exception('Camera not ready or already recording');
-    }
+    if (_isDisposed) throw Exception('Camera service is disposed');
+    if (_isRecording) throw Exception('Already recording');
+    if (_isReconfiguring) throw Exception('Camera is reconfiguring');
+    if (!isInitialized) await initializeCamera();
 
     _recordingCompleter = Completer<void>();
 
     try {
-      // Switch to video-optimized mode if not already
-      if (!_isInVideoMode) {
-        await _switchToVideoMode();
-      }
+      log('CameraService: Starting video recording...');
 
-      log('Starting video recording...');
-
-      // Start recording with timeout
+      // Start recording with timeout - don't block on polling
       await _cameraController!.startVideoRecording().timeout(
         Duration(seconds: 5),
         onTimeout: () {
-          throw TimeoutException('Starting recording timed out');
+          throw TimeoutException('Video recording startup timed out');
         },
       );
 
@@ -220,15 +373,8 @@ class CameraService {
 
       log('Video recording started successfully');
     } catch (e) {
-      log('Failed to start recording: $e');
       _isRecording = false;
-      if (_recordingCompleter != null && !_recordingCompleter!.isCompleted) {
-        try {
-          _recordingCompleter!.completeError(e);
-        } catch (_) {}
-      }
-
-      // Try recovery
+      log('Failed to start recording: $e');
       await _recoverCamera();
       rethrow;
     }
@@ -267,22 +413,6 @@ class CameraService {
     }
   }
 
-  /// Switch camera to photo-optimized mode
-  Future<void> _switchToPhotoMode() async {
-    if (_isInVideoMode && !_isRecording) {
-      log('Switching to photo mode...');
-      await initializeCamera(forVideo: false);
-    }
-  }
-
-  /// Switch camera to video-optimized mode
-  Future<void> _switchToVideoMode() async {
-    if (!_isInVideoMode) {
-      log('Switching to video mode...');
-      await initializeCamera(forVideo: true);
-    }
-  }
-
   /// Recover camera from failed state
   Future<void> _recoverCamera() async {
     log('Attempting camera recovery...');
@@ -294,37 +424,13 @@ class CameraService {
       await Future.delayed(Duration(milliseconds: 500));
 
       // Reinitialize with current mode
-      await initializeCamera(forVideo: _isInVideoMode);
+      await initializeCamera();
 
       log('Camera recovery successful');
     } catch (e) {
       log('Camera recovery failed: $e');
-      // Last resort: try with low resolution
-      _currentPreset = ResolutionPreset.low;
-      await initializeCamera(forVideo: false);
-    }
-  }
 
-  /// Safely dispose camera controller
-  Future<void> _safeDisposeController() async {
-    if (_cameraController != null) {
-      try {
-        // Stop recording if active
-        if (_isRecording) {
-          try {
-            await _cameraController!.stopVideoRecording();
-            _isRecording = false;
-          } catch (e) {
-            log('Error stopping recording during dispose: $e');
-          }
-        }
-
-        await _cameraController!.dispose();
-      } catch (e) {
-        log('Error disposing camera controller: $e');
-      } finally {
-        _cameraController = null;
-      }
+      await initializeCamera();
     }
   }
 
@@ -345,7 +451,7 @@ class CameraService {
   Future<void> resumeCamera() async {
     if (_isDisposed) return;
 
-    await initializeCamera(forVideo: _isInVideoMode);
+    await initializeCamera();
   }
 
   /// Set flash mode
@@ -379,27 +485,6 @@ class CameraService {
     } catch (e) {
       log('Error setting zoom level: $e');
     }
-  }
-
-  /// Dispose everything
-  Future<void> dispose() async {
-    if (_isDisposed) return;
-
-    _isDisposed = true;
-
-    // Stop any active recording
-    if (_isRecording) {
-      try {
-        await stopVideoRecording();
-      } catch (e) {
-        log('Error stopping recording on dispose: $e');
-      }
-    }
-
-    // Dispose controller
-    await _safeDisposeController();
-
-    log('CameraService disposed');
   }
 
   /// Helper method to get camera state for UI

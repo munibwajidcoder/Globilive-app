@@ -39,7 +39,7 @@ class _CameraPreviewScreenState extends State<CameraPreviewScreen>
       if (_recordingProvider.isRecording) {
         await _cameraProvider.stopRecording(_recordingProvider, onStop: (_) {});
       }
-      await _cameraProvider.pauseCamera(); // pause instead of dispose
+      // Keep camera initialized - don't pause or dispose
     } catch (e) {
       debugPrint('Error cleaning up camera: $e');
     }
@@ -68,12 +68,8 @@ class _CameraPreviewScreenState extends State<CameraPreviewScreen>
     if (state == AppLifecycleState.inactive ||
         state == AppLifecycleState.paused) {
       _cameraProvider.pauseCamera();
-    }
-
-    if (state == AppLifecycleState.resumed) {
-      Future.microtask(() async {
-        await _initializeCamera();
-      });
+    } else if (state == AppLifecycleState.resumed) {
+      _initializeCamera();
     }
   }
 
@@ -89,13 +85,18 @@ class _CameraPreviewScreenState extends State<CameraPreviewScreen>
 
   @override
   Widget build(BuildContext context) {
+    final recordingProvider = Provider.of<RecordingProvider>(context);
+    final isRecording = recordingProvider.isRecording;
+
     return Scaffold(
       backgroundColor: Colors.black,
       body: Stack(
         children: [
           CameraView(),
-          Positioned(top: 0, left: 0, right: 0, child: CameraTopBar()),
-          Positioned(right: 12, top: 10, child: CameraRightControls()),
+          if (!isRecording)
+            Positioned(top: 0, left: 0, right: 0, child: CameraTopBar()),
+          if (!isRecording)
+            Positioned(right: 12, top: 10, child: CameraRightControls()),
           Positioned(
             bottom: 0,
             left: 0,

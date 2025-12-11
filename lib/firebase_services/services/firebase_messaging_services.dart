@@ -39,13 +39,30 @@ class FirebaseMessagingServices {
     await _localNotificationsPlugin.initialize(
       initSettings,
       onDidReceiveNotificationResponse: (details) {
-        // Handle notification tap
-        String callId = details.payload ?? '';
-        if (callId.isNotEmpty) {
-          log("Tapped on call notification: $callId");
-          // Navigate to Call Screen here using GetX or Navigator
-          // Example: Get.to(() => CallScreen(callId: callId));
+        final String? payload = details.payload;
+
+        log("Notification pressed: actionId = ${details.actionId}");
+        log("Payload = $payload");
+
+        if (payload == null) return;
+
+        final data = jsonDecode(payload);
+
+        // ➤ DECLINE BUTTON
+        if (details.actionId == 'reject') {
+          log("Call rejected from notification");
+          cancelCallNotification(data['callId']);
+          return;
         }
+
+        // ➤ ACCEPT BUTTON
+        if (details.actionId == 'accept') {
+          _incomingCallStream.add(data);
+          log("Call accepted from notification");
+          return;
+        }
+        log("Tapped on incoming call notification");
+        _incomingCallStream.add(data);
       },
     );
 
@@ -68,16 +85,12 @@ class FirebaseMessagingServices {
     await updateUserToken(uid);
     listenTokenRefresh(uid);
 
-    // Listen for incoming messages
     FirebaseMessaging.onMessage.listen((RemoteMessage message) {
       final data = message.data;
       log("Foreground message: $data");
 
       if (data['type'] == 'incoming_call') {
-        // Add to stream for listeners
         _incomingCallStream.add(data);
-
-        // Show notification
         showIncomingCallNotification(
           callId: data['callId'],
           callerName: data['callerName'],
@@ -161,16 +174,14 @@ class FirebaseMessagingServices {
     }
   }
 
-  /// ---------------------------------------------------------
-  /// SHOW LOCAL NOTIFICATION
   static Future<void> _showLocalNotification(RemoteMessage message) async {
     RemoteNotification? notification = message.notification;
     AndroidNotification? android = message.notification?.android;
 
     if (notification != null && android != null) {
       const androidDetails = AndroidNotificationDetails(
-        'chatapp_channel',
-        'ChatApp Notifications',
+        'app_channel',
+        'Globilive Notifications',
         importance: Importance.max,
         priority: Priority.high,
       );
@@ -342,13 +353,10 @@ class FirebaseMessagingServices {
         "message": {
           "token": fcmToken,
 
-          // Show simple notification only (Android + iOS)
           "notification": {
             "title": "Incoming ${callType == 'video' ? 'Video' : 'Audio'} Call",
             "body": "$callerName is calling...",
           },
-
-          // Data payload (required for your full-screen call)
           "data": {
             "type": "incoming_call",
             "callId": callId,
@@ -361,7 +369,6 @@ class FirebaseMessagingServices {
             "click_action": "FLUTTER_NOTIFICATION_CLICK",
           },
 
-          // Android-specific (VALID fields only)
           "android": {
             "priority": "high",
             "notification": {
@@ -370,8 +377,6 @@ class FirebaseMessagingServices {
               "visibility": "public",
             },
           },
-
-          // iOS-specific
           "apns": {
             "payload": {
               "aps": {

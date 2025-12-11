@@ -8,7 +8,7 @@ import 'package:globilive/app.dart';
 import 'package:globilive/firebase_services/providers/user_manager.dart';
 import 'package:globilive/firebase_services/services/firebase_messaging_services.dart';
 import 'package:media_kit/media_kit.dart';
-
+@pragma('vm:entry-point')
 Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   log('Handling a background message: ${message.messageId}');
   final data = message.data;
