@@ -22,7 +22,7 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
       callerId: data['callerId'] ?? '',
       receiverId: data['receiverId'] ?? '',
     );
-  }
+  }  
 }
 
 void main() async {

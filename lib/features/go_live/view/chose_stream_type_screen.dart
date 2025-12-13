@@ -99,6 +99,7 @@ class _ChooseStreamTypeScreenState extends State<ChooseStreamTypeScreen> {
       ),
     );
   }
+  
 
   /// Upload function, uses the picked audio and duration
   Future<void> uploadAudio(BuildContext context) async {
@@ -118,6 +119,8 @@ class _ChooseStreamTypeScreenState extends State<ChooseStreamTypeScreen> {
       );
       await ref.putFile(pickedAudioFile!);
       final audioUrl = await ref.getDownloadURL();
+      final audioThumbUrl =
+          "https://firebasestorage.googleapis.com/v0/b/global-4cf28.appspot.com/o/images%2F35%20Thought-Provoking%20Illustrations%20That%20I%20Created%20Over%20The%20Past%20Couple%20Of%20Years.jpeg?alt=media&token=bd23615b-725a-4d2e-bd25-465851cfbc83"; // You can implement thumbnail generation if needed
 
       await FirebaseFirestore.instance
           .collection("globiliveAudio")
@@ -128,7 +131,8 @@ class _ChooseStreamTypeScreenState extends State<ChooseStreamTypeScreen> {
               "audioId": audioId,
               "url": audioUrl,
               "name": pickedAudioName,
-              "singer": "Karan Aujla",
+              "singer": "Coolio ",
+              "audioThumbUrl": audioThumbUrl,
               "duration": pickedAudioDuration!.inSeconds,
             },
             "uploadedAt": FieldValue.serverTimestamp(),

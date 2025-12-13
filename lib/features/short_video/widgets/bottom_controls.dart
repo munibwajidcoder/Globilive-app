@@ -3,14 +3,15 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:globilive/features/short_video/view/media_preview_screen.dart';
+import 'package:globilive/features/short_video/widgets/sound_bottom_sheet.dart';
 import 'package:globilive/firebase_services/providers/camera_state_provider.dart';
 import 'package:globilive/firebase_services/providers/recording_provider.dart';
+import 'package:globilive/firebase_services/providers/media_provider.dart';
 import 'package:globilive/widgets/custom_snackbar.dart';
 import 'package:provider/provider.dart';
 
 class CameraBottomControls extends StatelessWidget {
   const CameraBottomControls({super.key});
-
   @override
   Widget build(BuildContext context) {
     return Container(
@@ -45,16 +46,13 @@ class CameraBottomControls extends StatelessWidget {
 
 class _ModeSelector extends StatelessWidget {
   const _ModeSelector();
-
   @override
   Widget build(BuildContext context) {
     final cameraProvider = Provider.of<CameraStateProvider>(context);
     final recordingProvider = Provider.of<RecordingProvider>(context);
-
     if (recordingProvider.isRecording) {
       return const SizedBox.shrink();
     }
-
     final modes = CameraMode.values;
     final modeLabels = {
       CameraMode.video15s: '15s',
@@ -62,7 +60,6 @@ class _ModeSelector extends StatelessWidget {
       CameraMode.video60s: '60s',
       CameraMode.photo: 'PHOTO',
     };
-
     return SizedBox(
       height: 50,
       child: ListView.builder(
@@ -72,14 +69,12 @@ class _ModeSelector extends StatelessWidget {
         itemBuilder: (context, index) {
           final mode = modes[index];
           final isSelected = cameraProvider.cameraMode == mode;
-
           return GestureDetector(
             onTap: () {
               if (recordingProvider.isRecording) {
                 showSnackbar(message: 'Cannot change mode while recording');
                 return;
               }
-
               cameraProvider.setCameraMode(mode);
               if (mode == CameraMode.video15s) {
                 recordingProvider.setDurationIndex(0);
@@ -129,15 +124,12 @@ class _ModeSelector extends StatelessWidget {
 
 class _RecordingTimer extends StatelessWidget {
   const _RecordingTimer();
-
   @override
   Widget build(BuildContext context) {
     final recordingProvider = Provider.of<RecordingProvider>(context);
-
     if (!recordingProvider.isRecording) {
       return const SizedBox.shrink();
     }
-
     return Container(
       width: 120,
       height: 50,
@@ -173,8 +165,16 @@ class _MainControls extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 60, vertical: 20),
-      child: _buildCaptureButton(),
+      padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 20),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          _buildGalleryButton(context),
+          SizedBox(width: 65),
+          _buildCaptureButton(),
+        ],
+      ),
     );
   }
 
@@ -211,11 +211,53 @@ class _MainControls extends StatelessWidget {
   //   );
   // }
 
+  Widget _buildGalleryButton(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        GestureDetector(
+          onTap: () => _pickFromGallery(context),
+          child: Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Colors.black.withOpacity(0.4),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: Colors.white.withOpacity(0.2),
+                width: 1,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withOpacity(0.3),
+                  blurRadius: 8,
+                  offset: const Offset(0, 2),
+                ),
+              ],
+            ),
+            child: const Icon(
+              Icons.photo_library,
+              color: Colors.white,
+              size: 26,
+            ),
+          ),
+        ),
+        const SizedBox(height: 6),
+        const Text(
+          'Gallery',
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _buildCaptureButton() {
     return Consumer2<CameraStateProvider, RecordingProvider>(
       builder: (context, cameraProvider, recordingProvider, child) {
         final isRecording = recordingProvider.isRecording;
-
         return GestureDetector(
           onTap: () =>
               _handleCapture(context, cameraProvider, recordingProvider),
@@ -267,23 +309,32 @@ class _MainControls extends StatelessWidget {
     );
   }
 
+  Future<void> _pickFromGallery(BuildContext context) async {
+    final mediaProvider = Provider.of<MediaProvider>(context, listen: false);
+
+    await mediaProvider.pickMedia();
+    final file = mediaProvider.selectedMedia;
+    final isVideo = mediaProvider.isVideo;
+
+    if (file != null && context.mounted) {
+      await _showPreview(context, file, isVideo: isVideo);
+    }
+  }
+
   Future<void> _handleCapture(
     BuildContext context,
     CameraStateProvider cameraProvider,
     RecordingProvider recordingProvider,
   ) async {
     final mode = cameraProvider.cameraMode;
-
     log('=== CAPTURE HANDLER ===');
     log('Mode: $mode');
     log('Is Recording: ${recordingProvider.isRecording}');
     log('Camera Initialized: ${cameraProvider.isCameraInitialized}');
-
     if (_isProcessing) {
       log('Already processing, ignoring...');
       return;
     }
-
     _isProcessing = true;
     try {
       if (mode == CameraMode.photo) {
@@ -316,7 +367,6 @@ class _MainControls extends StatelessWidget {
     RecordingProvider recordingProvider,
   ) async {
     final mode = cameraProvider.cameraMode;
-
     if ([
           CameraMode.video15s,
           CameraMode.video30s,
@@ -333,7 +383,13 @@ class _MainControls extends StatelessWidget {
   ) async {
     try {
       final file = await cameraProvider.takePicture();
-      await _showPreview(context, file, isVideo: false);
+      final selectedAudio = cameraProvider.selectedAudio;
+      await _showPreview(
+        context,
+        file,
+        isVideo: false,
+        musicData: selectedAudio,
+      );
     } catch (e) {
       log('Error capturing photo: $e');
     }
@@ -347,7 +403,6 @@ class _MainControls extends StatelessWidget {
       context,
       listen: false,
     );
-
     if (!cameraProvider.isCameraInitialized) {
       showSnackbar(message: 'Initializing camera...');
       await cameraProvider.initializeCamera();
@@ -356,15 +411,19 @@ class _MainControls extends StatelessWidget {
         return;
       }
     }
-    recordingProvider.setRecording(true);
-
     try {
       await cameraProvider.startRecording(
         recordingProvider,
         onStop: (file) async {
+          final musicData = cameraProvider.selectedAudio;
           log('Recording finished, file: ${file.path}');
           if (context.mounted) {
-            await _showPreview(context, file, isVideo: true);
+            await _showPreview(
+              context,
+              file,
+              isVideo: true,
+              musicData: musicData,
+            );
           }
         },
       );
@@ -387,8 +446,14 @@ class _MainControls extends StatelessWidget {
       await cameraProvider.stopRecording(
         recordingProvider,
         onStop: (file) async {
+          final musicData = cameraProvider.selectedAudio;
           if (context.mounted) {
-            await _showPreview(context, file, isVideo: true);
+            await _showPreview(
+              context,
+              file,
+              isVideo: true,
+              musicData: musicData,
+            );
           }
         },
       );
@@ -401,12 +466,18 @@ class _MainControls extends StatelessWidget {
     BuildContext context,
     File file, {
     required bool isVideo,
+    Map<String, dynamic>? musicData,
   }) async {
+    final songSheet = context.findAncestorStateOfType<SoundListSheetState>();
+    songSheet?.stopAudio();
     final result = await Navigator.push<bool>(
       context,
       MaterialPageRoute(
-        builder: (context) =>
-            MediaPreviewScreen(mediaFile: file, isVideo: isVideo),
+        builder: (context) => MediaPreviewScreen(
+          mediaFile: file,
+          isVideo: isVideo,
+          musicData: musicData,
+        ),
       ),
     );
 

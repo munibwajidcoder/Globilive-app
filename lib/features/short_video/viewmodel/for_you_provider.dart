@@ -1,18 +1,15 @@
 import 'package:flutter/material.dart';
-import '../model/reels_modal.dart';
+import 'package:globilive/firebase_services/model/short_model.dart';
 
 class ForYouProvider with ChangeNotifier {
-  final List<ReelModal> _reels = [];
+  List<ShortModel> _reels = [];
   int _currentIndex = 0;
 
-  List<ReelModal> get reels => _reels;
+  List<ShortModel> get reels => _reels;
   int get currentIndex => _currentIndex;
 
-  /// Load reels
-  Future<void> loadReels(List<ReelModal> reelList) async {
-    _reels.clear();
-    // Make copies so this provider owns independent instances.
-    _reels.addAll(reelList.map((r) => r.copy()));
+  void setReels(List<ShortModel> reels) {
+    _reels = reels;
     _currentIndex = 0;
     notifyListeners();
   }
@@ -23,13 +20,13 @@ class ForYouProvider with ChangeNotifier {
     notifyListeners();
   }
 
-  /// Toggle like state for a specific video
-  void toggleLike(int index) {
-    if (index >= 0 && index < _reels.length) {
-      final reel = _reels[index];
-      reel.isLiked = !reel.isLiked;
-      reel.likeCount += reel.isLiked ? 1 : -1;
-      notifyListeners();
-    }
-  }
+  // /// Toggle like state for a specific video
+  // void toggleLike(int index) {
+  //   if (index >= 0 && index < _reels.length) {
+  //     final reel = _reels[index];
+  //     reel.isLiked = !reel.isLiked;
+  //     reel.likeCount += reel.isLiked ? 1 : -1;
+  //     notifyListeners();
+  //   }
+  // }
 }

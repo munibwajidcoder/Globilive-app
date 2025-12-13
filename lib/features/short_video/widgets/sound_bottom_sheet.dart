@@ -12,13 +12,22 @@ class SoundListSheet extends StatefulWidget {
 
 class SoundListSheetState extends State<SoundListSheet> {
   String? playingSoundId;
-  String? loadingSoundId; // Added for showing loading state
+  String? loadingSoundId; 
   final AudioPlayer audioPlayer = AudioPlayer();
 
   @override
   void dispose() {
     audioPlayer.dispose();
     super.dispose();
+  }
+   void stopAudio() async {
+    if (playingSoundId != null) {
+      await audioPlayer.stop();
+      setState(() {
+        playingSoundId = null;
+        loadingSoundId = null;
+      });
+    }
   }
 
   @override
@@ -59,7 +68,7 @@ class SoundListSheetState extends State<SoundListSheet> {
                 if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
                   return const Center(
                     child: Text(
-                      "No audio uploaded yet.",
+                      "No audios available yet.",
                       style: TextStyle(color: Colors.white70),
                     ),
                   );
@@ -78,6 +87,7 @@ class SoundListSheetState extends State<SoundListSheet> {
 
                     return GestureDetector(
                       onTap: () {
+                        if (isLoading) return;
                         widget.onSelect(audioData); // Close the bottom sheet
                       },
                       child: Container(
@@ -95,15 +105,22 @@ class SoundListSheetState extends State<SoundListSheet> {
                           children: [
                             // Song Avatar
                             Container(
-                              width: 48,
-                              height: 48,
+                              width: 45,
+                              height: 45,
+                              padding: const EdgeInsets.all(7),
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
                                 color: Colors.white12,
                               ),
-                              child: const Icon(
-                                Icons.music_note,
-                                color: Colors.white70,
+                              child: ClipOval(
+                                child: Image.network(
+                                  audioData["audioThumbUrl"] ?? "",
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (_, __, ___) => const Icon(
+                                    Icons.music_note,
+                                    color: Colors.white70,
+                                  ),
+                                ),
                               ),
                             ),
 

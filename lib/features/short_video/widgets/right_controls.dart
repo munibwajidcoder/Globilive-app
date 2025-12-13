@@ -11,13 +11,10 @@ class CameraRightControls extends StatelessWidget {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        SizedBox(height: 100),
+        SizedBox(height: 65),
+        _FlashButton(),
         SizedBox(height: 16),
         _GridButton(),
-        SizedBox(height: 16),
-        _FlipButton(),
-        SizedBox(height: 16),
-        _FlashButton(),
         SizedBox(height: 16),
         _ControlButton(
           icon: Icons.aspect_ratio,
@@ -145,66 +142,6 @@ class _GridButton extends StatelessWidget {
             const SizedBox(height: 6),
             Text(
               'Grid',
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 10,
-                fontWeight: FontWeight.w600,
-                shadows: [
-                  Shadow(
-                    color: Colors.black.withOpacity(0.5),
-                    blurRadius: 2,
-                    offset: const Offset(0, 1),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        );
-      },
-    );
-  }
-}
-
-class _FlipButton extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) {
-    return Consumer<CameraStateProvider>(
-      builder: (context, cameraProvider, child) {
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            GestureDetector(
-              onTap: () => cameraProvider.flipCamera(),
-              child: Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [
-                      Colors.black.withOpacity(0.4),
-                      Colors.black.withOpacity(0.6),
-                    ],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                  borderRadius: BorderRadius.circular(24),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withOpacity(0.3),
-                      blurRadius: 12,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
-                ),
-                child: Icon(
-                  Icons.flip_camera_ios,
-                  color: Colors.white,
-                  size: 22,
-                ),
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              'Flip',
               style: TextStyle(
                 color: Colors.white,
                 fontSize: 10,

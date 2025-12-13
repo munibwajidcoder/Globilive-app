@@ -413,21 +413,26 @@ class CameraStateProvider extends ChangeNotifier {
 
   Future<void> disposeCamera() async {
     if (_isDisposed) return;
-
     log('CameraStateProvider: Disposing camera...');
     _isDisposed = true;
-
-    // Cancel any ongoing operations
     _isRecording = false;
     _isInitializing = false;
-
     try {
       await _cameraService.dispose();
     } catch (e) {
       log('Error disposing camera service: $e');
     }
-
     log('CameraStateProvider: Camera disposed successfully');
+  }
+
+  Future<void> closeCameraPreview() async {
+    if (_isDisposed) return;
+
+    try {
+      await _cameraService.pauseCamera();
+    } catch (e) {
+      log('Error closing preview: $e');
+    }
   }
 
   @override

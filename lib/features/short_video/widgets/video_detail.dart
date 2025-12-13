@@ -3,7 +3,6 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:globilive/core/constants/app_images.dart';
 import 'package:globilive/core/constants/constants.dart';
 
-
 class VideoDetailSection extends StatelessWidget {
   final String username;
   final String videoCaption;
@@ -26,9 +25,9 @@ class VideoDetailSection extends StatelessWidget {
         Text(
           '@$username',
           style: textTheme(context).bodyMedium?.copyWith(
-                fontWeight: FontWeight.w600,
-                color: colorScheme(context).onPrimary,
-              ),
+            fontWeight: FontWeight.w600,
+            color: colorScheme(context).onPrimary,
+          ),
         ),
         const SizedBox(height: 2),
         Text(
@@ -36,9 +35,9 @@ class VideoDetailSection extends StatelessWidget {
           maxLines: 3,
           overflow: TextOverflow.ellipsis,
           style: textTheme(context).bodyMedium?.copyWith(
-                fontWeight: FontWeight.w400,
-                color: colorScheme(context).onPrimary,
-              ),
+            fontWeight: FontWeight.w400,
+            color: colorScheme(context).onPrimary,
+          ),
         ),
         const SizedBox(height: 4),
         Row(
@@ -52,9 +51,9 @@ class VideoDetailSection extends StatelessWidget {
                 overflow: TextOverflow.fade,
                 maxLines: 1,
                 style: textTheme(context).bodyMedium?.copyWith(
-                      fontWeight: FontWeight.w400,
-                      color: colorScheme(context).onPrimary,
-                    ),
+                  fontWeight: FontWeight.w400,
+                  color: colorScheme(context).onPrimary,
+                ),
               ),
             ),
           ],

@@ -1,3 +1,5 @@
+import 'dart:ffi';
+
 import 'package:flutter/material.dart';
 import 'package:globilive/core/constants/constants.dart';
 import 'package:globilive/core/theme/app_theme.dart';
@@ -32,10 +34,12 @@ import 'package:globilive/firebase_services/providers/chat_provider.dart';
 import 'package:globilive/firebase_services/providers/edit_profile_provider.dart';
 import 'package:globilive/firebase_services/providers/follow_friends_provider.dart';
 import 'package:globilive/firebase_services/providers/recording_provider.dart';
+import 'package:globilive/firebase_services/providers/shorts_provider.dart';
 import 'package:globilive/firebase_services/providers/user_manager.dart';
 import 'package:globilive/firebase_services/services/audio_player.dart';
 import 'package:globilive/firebase_services/services/call_listener_service_new.dart';
 import 'package:globilive/firebase_services/services/firebase_messaging_services.dart';
+import 'package:globilive/firebase_services/providers/media_provider.dart';
 import 'package:globilive/routes/app_routes_names.dart';
 import 'package:globilive/routes/routes.dart';
 import 'package:globilive/widgets/custom_global_loader.dart';
@@ -88,6 +92,8 @@ class _MyAppState extends State<MyApp> {
         ChangeNotifierProvider(create: (context) => CallProvider(context)),
         ChangeNotifierProvider(create: (_) => CameraStateProvider()),
         ChangeNotifierProvider(create: (_) => RecordingProvider()),
+        ChangeNotifierProvider(create: (_) => MediaProvider()),
+        ChangeNotifierProvider(create: (_) => ShortsProvider()),
         // ChangeNotifierProvider(create: (_) => MultiGuestChatProvider()),
         // ChangeNotifierProvider(create: (_) => MultiGuestCreateRoomProvider()),
         // ChangeNotifierProvider(create: (_) => ProfileBottomSheetProvider()),

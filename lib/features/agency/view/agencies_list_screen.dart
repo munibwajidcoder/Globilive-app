@@ -10,7 +10,6 @@ import 'package:globilive/routes/app_routes_names.dart';
 import 'package:globilive/widgets/custom_elevated_button.dart';
 import 'package:globilive/widgets/custom_snackbar.dart';
 
-
 class AgenciesListScreen extends StatefulWidget {
   const AgenciesListScreen({super.key});
 
@@ -59,7 +58,7 @@ class _AgenciesListScreenState extends State<AgenciesListScreen> {
   //       creatorName: user.name!,
   //       creatorProfileUrl: user.profilePicture,
   //       creatorShare: '20%',
-  
+
   //     ),
   //     createdAt: DateTime.now(),
   //     totalRevenue: '1000',
@@ -106,43 +105,41 @@ class _AgenciesListScreenState extends State<AgenciesListScreen> {
     if (currentUser == null) return;
 
     final firestore = FirebaseFirestore.instance;
-
     final userRef = firestore
         .collection('globiliveUsers')
         .doc(currentUser.userId);
-
     final agencyRef = firestore
         .collection('globiliveAgencies')
         .doc(agency.agencyId);
 
     await firestore.runTransaction((transaction) async {
-      // ---- GET CURRENT AGENCY DATA ----
+      final userSnap = await transaction.get(userRef);
       final agencySnap = await transaction.get(agencyRef);
 
-      if (!agencySnap.exists) return;
+      if (!agencySnap.exists || !userSnap.exists) return;
 
-      final List<dynamic> membersList =
-          agencySnap.data()?['agencyMembers'] ?? [];
+      // 🔒 Prevent multiple agencies
+      final existingAgencyId = userSnap.data()?['agencyId'];
+      if (existingAgencyId != null && existingAgencyId.isNotEmpty) {
+        throw Exception('User already in an agency');
+      }
 
-      // Prevent duplicate joining
-      final alreadyMember = membersList.any(
+      final List<dynamic> members = agencySnap.data()?['agencyMembers'] ?? [];
+
+      final alreadyMember = members.any(
         (m) => m['memberId'] == currentUser.userId,
       );
 
       if (!alreadyMember) {
-        final newMember = {
+        members.add({
           'memberId': currentUser.userId,
           'isActiveStreamer': false,
           'streams': [],
-        };
+        });
 
-        membersList.add(newMember);
-
-        // Update agency members list
-        transaction.update(agencyRef, {'agencyMembers': membersList});
+        transaction.update(agencyRef, {'agencyMembers': members});
       }
 
-      // ---- UPDATE USER DOCUMENT WITH AGENCY ID ----
       transaction.update(userRef, {'agencyId': agency.agencyId});
     });
   }
@@ -407,6 +404,13 @@ class _AgenciesListScreenState extends State<AgenciesListScreen> {
                                           UserManager().currentUser;
 
                                       if (currentUser == null) return;
+                                      if (currentUser.isHost == false) {
+                                        showSnackbar(
+                                          message:
+                                              'You can join only when you are a streamer.',
+                                        );
+                                        return;
+                                      }
                                       if (currentUser.agencyId != null &&
                                           currentUser.agencyId!.isNotEmpty) {
                                         showSnackbar(

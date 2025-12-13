@@ -10,6 +10,7 @@ import 'package:globilive/features/short_video/viewmodel/explore_provider.dart';
 import 'package:globilive/features/short_video/viewmodel/stem_provider.dart';
 import 'package:globilive/features/short_video/viewmodel/tab_provider.dart';
 import 'package:globilive/features/short_video/widgets/following_foryou_tabbar.dart';
+import 'package:globilive/firebase_services/providers/shorts_provider.dart';
 import 'package:globilive/routes/app_routes_names.dart';
 import 'package:provider/provider.dart';
 import 'package:showcaseview/showcaseview.dart';
@@ -43,14 +44,14 @@ class ShortVideoScreenState extends State<ShortVideoScreen> {
         context,
         listen: false,
       );
-      final forYouProvider = Provider.of<ForYouProvider>(
-        context,
-        listen: false,
-      );
+      // final forYouProvider = Provider.of<ShortsProvider>(
+      //   context,
+      //   listen: false,
+      // );
       stemProvider.loadReels(mockReelsData);
       exploreProvider.loadReels(mockReelsData);
       followingProvider.loadReels(mockReelsData);
-      forYouProvider.loadReels(mockReelsData);
+      // forYouProvider.loadForYouShorts();
       Future.delayed(Duration(milliseconds: 500), () {
         ShowCaseWidget.of(mycontext!).startShowCase([_pageViewKey]);
       });
@@ -82,7 +83,6 @@ class ShortVideoScreenState extends State<ShortVideoScreen> {
                   return _buildCurrentScreen(tabProvider.selectedIndex);
                 },
               ),
-              // Top bar row (LIVE, tabs, search)
               Positioned(
                 left: 0,
                 right: 0,
@@ -90,7 +90,6 @@ class ShortVideoScreenState extends State<ShortVideoScreen> {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    // LIVE icon as Icon widget
                     Padding(
                       padding: const EdgeInsets.only(left: 10),
                       child: IconButton(
