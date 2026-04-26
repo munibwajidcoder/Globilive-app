@@ -1,5 +1,6 @@
 // ignore_for_file: public_member_api_docs, sort_constructors_first
 import 'dart:convert';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 
 class ShortModel {
@@ -87,7 +88,7 @@ class ShortModel {
       'isVideo': isVideo,
       'description': description,
       'viewCount': viewCount,
-      'comments': comments!.map((x) => x.toMap()).toList(),
+      'comments': comments?.map((x) => x.toMap()).toList() ?? [],
       'likedByUserIds': likedByUserIds,
       'sharedByUserIds': sharedByUserIds,
       'savedByUserIds': savedByUserIds,
@@ -99,24 +100,26 @@ class ShortModel {
 
   factory ShortModel.fromMap(Map<String, dynamic> map) {
     return ShortModel(
-      shortId: map['shortId'] as String,
-      uploaderId: map['uploaderId'] as String,
-      uploaderUsername: map['uploaderUsername'] as String,
-      uploaderProfileUrl: map['uploaderProfileUrl'] as String,
-      mediaUrl: map['mediaUrl'] as String,
-      thumbnailUrl: map['thumbnailUrl'] as String,
-      isVideo: map['isVideo'] as bool,
-      description: map['description'] as String,
-      viewCount: map['viewCount'] as int,
+      shortId: map['shortId'] as String? ?? '',
+      uploaderId: map['uploaderId'] as String? ?? '',
+      uploaderUsername: map['uploaderUsername'] as String? ?? 'Unknown',
+      uploaderProfileUrl: map['uploaderProfileUrl'] as String? ?? '',
+      mediaUrl: map['mediaUrl'] as String? ?? '',
+      thumbnailUrl: map['thumbnailUrl'] as String? ?? '',
+      isVideo: map['isVideo'] as bool? ?? true,
+      description: map['description'] as String? ?? '',
+      viewCount: map['viewCount'] as int? ?? 0,
       comments: (map['comments'] as List?)
           ?.map((e) => CommentModel.fromMap(Map<String, dynamic>.from(e)))
-          .toList(),
+          .toList() ?? [],
       likedByUserIds: List<String>.from(map['likedByUserIds'] ?? []),
       savedByUserIds: List<String>.from(map['savedByUserIds'] ?? []),
       sharedByUserIds: List<String>.from(map['sharedByUserIds'] ?? []),
       hashtags: List<String>.from((map['hashtags'] ?? [])),
       createdAt: map['createdAt'] != null
-          ? DateTime.fromMillisecondsSinceEpoch(map['createdAt'] as int)
+          ? (map['createdAt'] is int
+              ? DateTime.fromMillisecondsSinceEpoch(map['createdAt'] as int)
+              : (map['createdAt'] as Timestamp).toDate())
           : null,
       musicId: map['musicId'] as String? ?? '',
     );
@@ -178,32 +181,36 @@ class ShortModel {
 class CommentModel {
   String commentId;
   String userId;
-  String username;
+  String userName;
   String userProfile;
   String text;
   DateTime? createdAt;
-  int likesCount;
-  List<ReplyModel>? replies;
+  int likeCount;
+  bool isFavorited;
+  List<ReplyModel> replies;
   CommentModel({
     required this.commentId,
     required this.userId,
-    required this.username,
+    required this.userName,
     required this.userProfile,
     required this.text,
     this.createdAt,
-    required this.likesCount,
-    this.replies,
-  });
+    required this.likeCount,
+    this.isFavorited = false,
+    List<ReplyModel>? replies,
+  }) : replies = replies ?? [];
+
   Map<String, dynamic> toMap() {
     return {
       'commentId': commentId,
       'userId': userId,
-      'username': username,
+      'userName': userName,
       'userProfile': userProfile,
       'text': text,
       'createdAt': createdAt?.millisecondsSinceEpoch,
-      'likesCount': likesCount,
-      'replies': replies?.map((x) => x.toMap()).toList(),
+      'likeCount': likeCount,
+      'isFavorited': isFavorited,
+      'replies': replies.map((x) => x.toMap()).toList(),
     };
   }
 
@@ -211,16 +218,19 @@ class CommentModel {
     return CommentModel(
       commentId: map['commentId'] ?? '',
       userId: map['userId'] ?? '',
-      username: map['username'] ?? '',
+      userName: map['userName'] ?? '',
       userProfile: map['userProfile'] ?? '',
       text: map['text'] ?? '',
       createdAt: map['createdAt'] != null
-          ? DateTime.fromMillisecondsSinceEpoch(map['createdAt'] as int)
+          ? (map['createdAt'] is int
+              ? DateTime.fromMillisecondsSinceEpoch(map['createdAt'] as int)
+              : (map['createdAt'] as Timestamp).toDate())
           : null,
-      likesCount: map['likesCount'] ?? 0,
+      likeCount: map['likeCount'] ?? 0,
+      isFavorited: map['isFavorited'] ?? false,
       replies: (map['replies'] as List?)
           ?.map((e) => ReplyModel.fromMap(Map<String, dynamic>.from(e)))
-          .toList(),
+          .toList() ?? [],
     );
   }
 }
@@ -228,30 +238,30 @@ class CommentModel {
 class ReplyModel {
   String replyId;
   String userId;
-  String username;
+  String userName;
   String userProfile;
-  String text;
+  String replyText;
   DateTime? createdAt;
-  int likesCount;
+  int likeCount;
   ReplyModel({
     required this.replyId,
     required this.userId,
-    required this.username,
+    required this.userName,
     required this.userProfile,
-    required this.text,
+    required this.replyText,
     this.createdAt,
-    required this.likesCount,
+    required this.likeCount,
   });
 
   Map<String, dynamic> toMap() {
     return {
       'replyId': replyId,
       'userId': userId,
-      'username': username,
+      'userName': userName,
       'userProfile': userProfile,
-      'text': text,
+      'replyText': replyText,
       'createdAt': createdAt?.millisecondsSinceEpoch,
-      'likesCount': likesCount,
+      'likeCount': likeCount,
     };
   }
 
@@ -259,13 +269,15 @@ class ReplyModel {
     return ReplyModel(
       replyId: map['replyId'] ?? '',
       userId: map['userId'] ?? '',
-      username: map['username'] ?? '',
+      userName: map['userName'] ?? '',
       userProfile: map['userProfile'] ?? '',
-      text: map['text'] ?? '',
+      replyText: map['replyText'] ?? '',
       createdAt: map['createdAt'] != null
-          ? DateTime.fromMillisecondsSinceEpoch(map['createdAt'] as int)
+          ? (map['createdAt'] is int
+              ? DateTime.fromMillisecondsSinceEpoch(map['createdAt'] as int)
+              : (map['createdAt'] as Timestamp).toDate())
           : null,
-      likesCount: map['likesCount'] ?? 0,
+      likeCount: map['likeCount'] ?? 0,
     );
   }
 }

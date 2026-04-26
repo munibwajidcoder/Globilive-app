@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 class TabProvider extends ChangeNotifier {
-  int _selectedIndex = 0; // Default to 'STEM'
+  int _selectedIndex = 3; // Default to 'For You'
 
   int get selectedIndex => _selectedIndex;
 

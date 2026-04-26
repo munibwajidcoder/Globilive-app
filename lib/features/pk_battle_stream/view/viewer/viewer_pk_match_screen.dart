@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_countdown_timer/current_remaining_time.dart';
 import 'package:flutter_countdown_timer/flutter_countdown_timer.dart';
@@ -5,17 +7,22 @@ import 'package:globilive/core/constants/app_colors.dart';
 import 'package:globilive/core/constants/app_images.dart';
 import 'package:globilive/core/constants/constants.dart';
 import 'package:globilive/widgets/viewer_live_stream_header.dart';
-import 'package:globilive/features/pk_battle_stream/models/chatmodal.dart';
-import 'package:globilive/features/pk_battle_stream/models/matchmodal.dart';
 import 'package:globilive/features/pk_battle_stream/viewmodel/pk_match_screen_provider.dart';
 import 'package:globilive/widgets/heart_pop_animation_widget.dart';
 import 'package:globilive/widgets/live_viewers_drawer.dart';
 import 'package:provider/provider.dart';
 import '../../widgets/pkmatch_bottombar.dart';
+import 'package:agora_rtc_engine/agora_rtc_engine.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:globilive/firebase_services/services/fetch_token.dart';
+import 'package:globilive/firebase_services/providers/user_manager.dart';
+import 'package:globilive/core/utils/agora_utils.dart';
+import 'package:globilive/features/explore/models/stream_model.dart';
+
 
 class ViewerPkMatchScreen extends StatefulWidget {
-  final int index;
-  const ViewerPkMatchScreen({super.key, required this.index});
+  final StreamModel stream;
+  const ViewerPkMatchScreen({super.key, required this.stream});
 
   @override
   State<ViewerPkMatchScreen> createState() => ViewerPkMatchScreenState();
@@ -24,42 +31,159 @@ class ViewerPkMatchScreen extends StatefulWidget {
 class ViewerPkMatchScreenState extends State<ViewerPkMatchScreen> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   late int endTime;
-  final List<ChatMessage> _messages = [
-    ChatMessage(
-      username: "Ramesh",
-      message: "joined the LIVE",
-      isSpecialEvent: true,
-    ),
-    ChatMessage(username: "Ankush", message: 'joined the live'),
-    ChatMessage(username: "chahat fateh", message: "Joined the live"),
-    ChatMessage(
-      username: "Sumit",
-      message: "the broadcaster invites you to join the live",
-      isSpecialEvent: true,
-    ),
-  ];
-
   final ScrollController _commentScrollController = ScrollController();
+  
+  RtcEngine? _engine;
+  bool _isJoined = false;
+  List<int> _remoteUids = [];
+  StreamSubscription? _streamSubscription;
+  late StreamModel _currentStream;
+  bool _viewerCountUpdated = false;
 
   @override
   void initState() {
     super.initState();
+    _currentStream = widget.stream;
     endTime = DateTime.now().millisecondsSinceEpoch + 1000 * 60 * 10;
+    _incrementViewerCount();
+    _initAgora();
+    _listenToStreamUpdates();
   }
 
-  void _addMessage(ChatMessage msg) {
-    setState(() {
-      _messages.add(msg);
-    });
-
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_commentScrollController.hasClients) {
-        _commentScrollController.animateTo(
-          _commentScrollController.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 300),
-          curve: Curves.easeOut,
-        );
+  void _listenToStreamUpdates() {
+    _streamSubscription = FirebaseFirestore.instance
+        .collection('globiliveActiveStreams')
+        .doc(widget.stream.id)
+        .snapshots()
+        .listen((snapshot) {
+      if (!snapshot.exists) {
+        if (mounted) Navigator.pop(context);
+        return;
       }
+      
+      final updatedStream = StreamModel.fromMap(snapshot.data()!);
+      if (mounted) {
+        setState(() {
+          _currentStream = updatedStream;
+        });
+      }
+      
+      // If PK ended and host is back to normal live, return to single viewer screen
+      if (updatedStream.type != StreamType.pk && mounted) {
+        Navigator.pop(context);
+      }
+    });
+  }
+
+  Future<void> _initAgora() async {
+    try {
+      await dotenv.load(fileName: "agora_token_server/.env");
+      _engine = createAgoraRtcEngine();
+      await _engine!.initialize(
+        RtcEngineContext(
+          appId: dotenv.env['APP_ID'] ?? '',
+          channelProfile: ChannelProfileType.channelProfileLiveBroadcasting,
+        ),
+      );
+
+      _engine!.registerEventHandler(
+        RtcEngineEventHandler(
+          onJoinChannelSuccess: (connection, elapsed) {
+            if (mounted) setState(() => _isJoined = true);
+          },
+          onUserJoined: (connection, uid, elapsed) {
+            if (mounted) {
+              setState(() {
+                _remoteUids.add(uid);
+              });
+            }
+          },
+          onUserOffline: (connection, uid, reason) {
+            if (mounted) {
+              setState(() {
+                _remoteUids.remove(uid);
+              });
+            }
+          },
+        ),
+      );
+
+      await _engine!.setClientRole(role: ClientRoleType.clientRoleAudience);
+      await _engine!.enableVideo();
+      await _engine!.enableAudio();
+
+      final user = context.read<UserManager>().currentUser;
+      final numericUid = AgoraUtils.getDeterministicUid(user?.userId ?? '');
+      
+      // Use pkChannelId if available, otherwise use doc id
+      final channelId = widget.stream.pkChannelId ?? widget.stream.id;
+      final token = await FetchToken().fetchAgoraToken(channelId, numericUid.toString());
+      
+      await _engine!.joinChannel(
+        token: token,
+        channelId: channelId,
+        uid: numericUid,
+        options: const ChannelMediaOptions(
+          autoSubscribeAudio: true,
+          autoSubscribeVideo: true,
+          clientRoleType: ClientRoleType.clientRoleAudience,
+        ),
+      );
+    } catch (e) {
+      debugPrint("Error initializing Agora for viewer PK: $e");
+    }
+  }
+
+  @override
+  void dispose() {
+    _decrementViewerCount();
+    _streamSubscription?.cancel();
+    _engine?.leaveChannel();
+    _engine?.release();
+    super.dispose();
+  }
+
+  Future<void> _incrementViewerCount() async {
+    if (_viewerCountUpdated) return;
+    await FirebaseFirestore.instance
+        .collection('globiliveActiveStreams')
+        .doc(widget.stream.id)
+        .update({'viewers': FieldValue.increment(1)});
+    _viewerCountUpdated = true;
+  }
+
+  Future<void> _decrementViewerCount() async {
+    if (!_viewerCountUpdated) return;
+    await FirebaseFirestore.instance
+        .collection('globiliveActiveStreams')
+        .doc(widget.stream.id)
+        .update({'viewers': FieldValue.increment(-1)});
+    _viewerCountUpdated = false;
+  }
+
+  Future<void> _sendMessage(String message) async {
+    if (message.isEmpty) return;
+    final user = context.read<UserManager>().currentUser;
+    if (user == null) return;
+    await FirebaseFirestore.instance
+        .collection('globiliveActiveStreams')
+        .doc(widget.stream.id)
+        .collection('comments')
+        .add({
+      'username': user.name ?? 'Viewer',
+      'message': message,
+      'userProfile': user.profilePicture ?? '',
+      'isSpecialEvent': false,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  Future<void> _sendLike() async {
+    await FirebaseFirestore.instance
+        .collection('globiliveActiveStreams')
+        .doc(widget.stream.id)
+        .update({
+      'likes': FieldValue.increment(1),
     });
   }
 
@@ -76,6 +200,9 @@ class ViewerPkMatchScreenState extends State<ViewerPkMatchScreen> {
         ? AppColors.lightYellow
         : Colors.lightBlueAccent;
 
+    final hostUid = AgoraUtils.getDeterministicUid(_currentStream.hostId);
+    final isHost = userName == _currentStream.hostName;
+
     return Container(
       width: gridWidth,
       height: gridHeight,
@@ -84,7 +211,75 @@ class ViewerPkMatchScreenState extends State<ViewerPkMatchScreen> {
       ),
       child: Stack(
         children: [
-          Positioned.fill(child: Image.network(imageUrl, fit: BoxFit.cover)),
+          if (_isJoined && _engine != null)
+            Builder(builder: (context) {
+              // Try to find the UID for this user
+              // If it's the host, we know their UID
+              // For the opponent, we'd need their real userId.
+              // For now, let's just show whatever remote streams are available if it's not the host.
+              
+              if (isHost) {
+                // If it's the host, we try to use the deterministic UID first, 
+                // but if not found, we use the first remote UID we have.
+                int activeUid = hostUid;
+                if (!_remoteUids.contains(hostUid) && _remoteUids.isNotEmpty) {
+                  activeUid = _remoteUids.first;
+                }
+
+                return Positioned.fill(
+                  child: AgoraVideoView(
+                    controller: VideoViewController.remote(
+                      rtcEngine: _engine!,
+                      canvas: VideoCanvas(uid: activeUid),
+                      connection: RtcConnection(
+                        channelId: _currentStream.pkChannelId ?? _currentStream.id,
+                      ),
+                    ),
+                  ),
+                );
+              } else if (_remoteUids.isNotEmpty) {
+                // Try to find the specific UID for the opponent using their userId
+                int? opponentUid;
+                if (_currentStream.opponentId != null && _currentStream.opponentId!.isNotEmpty) {
+                  final deterministicUid = AgoraUtils.getDeterministicUid(_currentStream.opponentId!);
+                  if (_remoteUids.contains(deterministicUid)) {
+                    opponentUid = deterministicUid;
+                  }
+                }
+                
+                // Fallback to first remote that isn't host
+                opponentUid ??= _remoteUids.firstWhere(
+                  (uid) => uid != hostUid, 
+                  orElse: () => _remoteUids.first
+                );
+
+                if (opponentUid != -1) {
+                   return Positioned.fill(
+                    child: AgoraVideoView(
+                      controller: VideoViewController.remote(
+                        rtcEngine: _engine!,
+                        canvas: VideoCanvas(uid: opponentUid),
+                        connection: RtcConnection(
+                          channelId: _currentStream.pkChannelId ?? _currentStream.id,
+                        ),
+                      ),
+                    ),
+                  );
+                }
+              }
+              
+              return Positioned.fill(
+                child: imageUrl.isNotEmpty 
+                    ? Image.network(imageUrl, fit: BoxFit.cover)
+                    : Container(color: Colors.grey[800], child: const Icon(Icons.person, color: Colors.white, size: 50)),
+              );
+            })
+          else
+            Positioned.fill(
+              child: imageUrl.isNotEmpty 
+                  ? Image.network(imageUrl, fit: BoxFit.cover)
+                  : Container(color: Colors.grey[800], child: const Icon(Icons.person, color: Colors.white, size: 50)),
+            ),
 
           Positioned(
             top: 8,
@@ -206,7 +401,7 @@ class ViewerPkMatchScreenState extends State<ViewerPkMatchScreen> {
     final GlobalKey<HeartPopWidgetState> heartPopKey =
         GlobalKey<HeartPopWidgetState>();
     Provider.of<PkMatchProvider>(context, listen: true);
-    final matchup = matchups[widget.index];
+    
     final double leftProgress = Provider.of<PkMatchProvider>(
       context,
     ).leftProgress;
@@ -238,7 +433,10 @@ class ViewerPkMatchScreenState extends State<ViewerPkMatchScreen> {
               top: 0,
               left: 0,
               right: 0,
-              child: ViewerLiveStreamHeaderwidget(scaffoldKey: _scaffoldKey),
+              child: ViewerLiveStreamHeaderwidget(
+                scaffoldKey: _scaffoldKey,
+                stream: _currentStream,
+              ),
             ),
             Positioned(
               top: gridTop,
@@ -252,14 +450,14 @@ class ViewerPkMatchScreenState extends State<ViewerPkMatchScreen> {
                       children: [
                         _buildPkUserGrid(
                           context,
-                          imageUrl: matchup.leftUserImage,
-                          userName: matchup.leftUserName,
+                          imageUrl: _currentStream.thumbnailUrl,
+                          userName: _currentStream.hostName,
                           isLeft: true,
                         ),
                         _buildPkUserGrid(
                           context,
-                          imageUrl: matchup.rightUserImage,
-                          userName: matchup.rightUserName,
+                          imageUrl: _currentStream.opponentImage ?? '',
+                          userName: _currentStream.opponentName ?? 'Opponent',
                           isLeft: false,
                         ),
                       ],
@@ -343,12 +541,12 @@ class ViewerPkMatchScreenState extends State<ViewerPkMatchScreen> {
                 children: [
                   _buildPkPointsTag(
                     context,
-                    points: matchup.leftUserVotes.toInt(),
+                    points: _currentStream.likes, // Example usage
                     isLeft: true,
                   ),
                   _buildPkPointsTag(
                     context,
-                    points: matchup.rightUserVotes.toInt(),
+                    points: 0,
                     isLeft: false,
                   ),
                 ],
@@ -360,91 +558,111 @@ class ViewerPkMatchScreenState extends State<ViewerPkMatchScreen> {
               bottom: 70,
               child: SizedBox(
                 height: 160,
-                child: ListView.builder(
-                  controller: _commentScrollController,
-                  shrinkWrap: true,
-                  padding: const EdgeInsets.only(bottom: 8),
-                  itemCount: _messages.length,
-                  itemBuilder: (context, index) {
-                    final msg = _messages[index];
-                    final bool isNotif = msg.isSpecialEvent == true;
-                    final Color bubbleColor = isNotif
-                        ? AppColors.surfaceGrey.withOpacity(0.2)
-                        : colorScheme(context).primary;
-                    final Color textColor = isNotif
-                        ? colorScheme(context).surface
-                        : colorScheme(context).onPrimary;
+                child: StreamBuilder<QuerySnapshot>(
+                  stream: FirebaseFirestore.instance
+                      .collection('globiliveActiveStreams')
+                      .doc(widget.stream.id)
+                      .collection('comments')
+                      .orderBy('createdAt', descending: true)
+                      .limit(50)
+                      .snapshots(),
+                  builder: (context, snapshot) {
+                    if (!snapshot.hasData) return const SizedBox.shrink();
+                    final comments = snapshot.data!.docs;
+                    return ListView.builder(
+                      controller: _commentScrollController,
+                      reverse: true,
+                      shrinkWrap: true,
+                      padding: const EdgeInsets.only(bottom: 8),
+                      itemCount: comments.length,
+                      itemBuilder: (context, index) {
+                        final data = comments[index].data() as Map<String, dynamic>;
+                        final bool isNotif = data['isSpecialEvent'] == true;
+                        final username = data['username'] ?? 'Unknown';
+                        final message = data['message'] ?? '';
+                        final profilePic = data['userProfile'] ?? '';
+                        final Color bubbleColor = isNotif
+                            ? AppColors.surfaceGrey.withOpacity(0.2)
+                            : colorScheme(context).primary;
+                        final Color textColor = isNotif
+                            ? colorScheme(context).surface
+                            : colorScheme(context).onPrimary;
 
-                    return Align(
-                      alignment: Alignment.centerLeft,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 6,
-                        ),
-                        margin: const EdgeInsets.symmetric(
-                          vertical: 4,
-                          horizontal: 8,
-                        ),
-                        decoration: BoxDecoration(
-                          color: bubbleColor,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (isNotif)
-                              CircleAvatar(
-                                radius: 12,
-                                backgroundColor: colorScheme(context).surface,
-                                child: Icon(
-                                  Icons.notifications_rounded,
-                                  size: 14,
-                                  color: colorScheme(context).onSurface,
-                                ),
-                              )
-                            else
-                              CircleAvatar(
-                                radius: 11,
-                                backgroundImage: NetworkImage(
-                                  'https://i.pravatar.cc/100?u=${msg.username}',
-                                ),
-                              ),
-                            const SizedBox(width: 6),
-                            if (!isNotif)
-                              Text(
-                                msg.username,
-                                style: textTheme(context).labelSmall?.copyWith(
-                                  color: AppColors.appYellow,
-                                  fontWeight: FontWeight.w600,
-                                  fontSize: 10,
-                                  letterSpacing: 0,
-                                ),
-                              ),
-                            if (!isNotif) const SizedBox(width: 6),
-                            Flexible(
-                              child: Text(
-                                msg.message,
-                                overflow: TextOverflow.ellipsis,
-                                style: textTheme(context).labelSmall?.copyWith(
-                                  fontSize: 10,
-                                  letterSpacing: 0,
-                                  color: textColor,
-                                ),
-                              ),
+                        return Align(
+                          alignment: Alignment.centerLeft,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 6,
                             ),
-                            if (isNotif)
-                              Padding(
-                                padding: const EdgeInsets.only(left: 6),
-                                child: Icon(
-                                  Icons.arrow_forward_ios_rounded,
-                                  size: 14,
-                                  color: textColor,
+                            margin: const EdgeInsets.symmetric(
+                              vertical: 4,
+                              horizontal: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: bubbleColor,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (isNotif)
+                                  CircleAvatar(
+                                    radius: 12,
+                                    backgroundColor: colorScheme(context).surface,
+                                    child: Icon(
+                                      Icons.notifications_rounded,
+                                      size: 14,
+                                      color: colorScheme(context).onSurface,
+                                    ),
+                                  )
+                                else
+                                  CircleAvatar(
+                                    radius: 11,
+                                    backgroundImage: profilePic.isNotEmpty
+                                        ? NetworkImage(profilePic)
+                                        : null,
+                                    child: profilePic.isEmpty
+                                        ? const Icon(Icons.person, size: 12)
+                                        : null,
+                                  ),
+                                const SizedBox(width: 6),
+                                if (!isNotif)
+                                  Text(
+                                    username,
+                                    style: textTheme(context).labelSmall?.copyWith(
+                                      color: AppColors.appYellow,
+                                      fontWeight: FontWeight.w600,
+                                      fontSize: 10,
+                                      letterSpacing: 0,
+                                    ),
+                                  ),
+                                if (!isNotif) const SizedBox(width: 6),
+                                Flexible(
+                                  child: Text(
+                                    message,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: textTheme(context).labelSmall?.copyWith(
+                                      fontSize: 10,
+                                      letterSpacing: 0,
+                                      color: textColor,
+                                    ),
+                                  ),
                                 ),
-                              ),
-                          ],
-                        ),
-                      ),
+                                if (isNotif)
+                                  Padding(
+                                    padding: const EdgeInsets.only(left: 6),
+                                    child: Icon(
+                                      Icons.arrow_forward_ios_rounded,
+                                      size: 14,
+                                      color: textColor,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
                     );
                   },
                 ),
@@ -456,7 +674,9 @@ class ViewerPkMatchScreenState extends State<ViewerPkMatchScreen> {
               bottom: 0,
               child: PkMatchBottomBar(
                 heartpopkey: heartPopKey,
-                onSendMessage: _addMessage,
+                streamId: widget.stream.id,
+                onSendLike: _sendLike,
+                onSendMessage: _sendMessage,
               ),
             ),
             Positioned(

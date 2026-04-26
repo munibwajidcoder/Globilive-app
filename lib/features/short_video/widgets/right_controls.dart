@@ -16,11 +16,7 @@ class CameraRightControls extends StatelessWidget {
         SizedBox(height: 16),
         _GridButton(),
         SizedBox(height: 16),
-        _ControlButton(
-          icon: Icons.aspect_ratio,
-          label: 'Aspect',
-          modalBuilder: AspectRatioModal.show,
-        ),
+        _AspectButton(),
         SizedBox(height: 16),
       ],
     );
@@ -162,11 +158,34 @@ class _GridButton extends StatelessWidget {
   }
 }
 
+class _AspectButton extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    return Consumer<CameraStateProvider>(
+      builder: (context, cameraProvider, child) {
+        final ratio = cameraProvider.aspectRatio;
+        final label = ratio == 4 / 3 ? '4:3' : 
+                     ratio == 16 / 9 ? '16:9' : 
+                     ratio == 1.0 ? '1:1' : '9:16';
+
+        return _ControlButton(
+          icon: Icons.aspect_ratio,
+          label: label,
+          modalBuilder: AspectRatioModal.show,
+        );
+      },
+    );
+  }
+}
+
 class _FlashButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Consumer<CameraStateProvider>(
       builder: (context, cameraProvider, child) {
+        if (cameraProvider.isFrontCamera) {
+          return const SizedBox.shrink(); // Most front cameras don't have flash
+        }
         final isActive = cameraProvider.flashMode != FlashMode.off;
         final icon = switch (cameraProvider.flashMode) {
           FlashMode.off => Icons.flash_off,

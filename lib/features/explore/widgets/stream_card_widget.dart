@@ -29,8 +29,20 @@ class StreamCardWidget extends StatelessWidget {
                   child: Container(color: Colors.grey.shade300),
                 ),
                 errorWidget: (context, url, error) => Container(
-                  color: Colors.grey.shade300,
-                  child: const Icon(Icons.error, color: Colors.red),
+                  color: Colors.grey.shade900,
+                  child: Center(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(Icons.person_outline, color: Colors.white24, size: 40),
+                        const SizedBox(height: 8),
+                        Text(
+                          "Stream Loading...",
+                          style: TextStyle(color: Colors.white24, fontSize: 10),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -101,13 +113,20 @@ class StreamCardWidget extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 4),
-                  Text(
-                    stream.hostName,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: Colors.white70,
-                    ),
+                  Row(
+                    children: [
+                      Icon(Icons.person, color: Colors.white70, size: 12),
+                      const SizedBox(width: 4),
+                      Text(
+                        stream.hostName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),

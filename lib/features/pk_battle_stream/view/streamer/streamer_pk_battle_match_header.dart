@@ -7,6 +7,10 @@ import 'package:globilive/features/pk_battle_stream/widgets/group_battle_selecto
 import 'package:globilive/routes/app_routes_names.dart';
 import 'package:globilive/features/single_live_stream/widgets/live_goal_bottomsheet.dart';
 import 'package:globilive/features/single_live_stream/view/streamer/stream_stats_screen.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:provider/provider.dart';
+import 'package:globilive/firebase_services/providers/live_stream_provider.dart';
 
 class StreamerPKBattleMatchHeaderWidget extends StatelessWidget {
   final GlobalKey<ScaffoldState> scaffoldKey;
@@ -19,6 +23,9 @@ class StreamerPKBattleMatchHeaderWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final streamId = context.watch<LiveStreamProvider>().currentStreamId;
+    final currentUser = FirebaseAuth.instance.currentUser;
+
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(8),
@@ -46,7 +53,7 @@ class StreamerPKBattleMatchHeaderWidget extends StatelessWidget {
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
                               Text(
-                                'Jeannette King',
+                                currentUser?.displayName ?? 'Streamer',
                                 style: textTheme(context).labelSmall?.copyWith(
                                   letterSpacing: 0,
                                   color: colorScheme(context).onPrimary,
@@ -62,14 +69,29 @@ class StreamerPKBattleMatchHeaderWidget extends StatelessWidget {
                                     color: colorScheme(context).onPrimary,
                                   ),
                                   const SizedBox(width: 2),
-                                  Text(
-                                    '139',
-                                    style: textTheme(context).labelSmall
-                                        ?.copyWith(
-                                          color: colorScheme(context).onPrimary,
-                                          letterSpacing: 0,
-                                          fontSize: 9,
-                                        ),
+                                  StreamBuilder<DocumentSnapshot>(
+                                    stream: streamId != null
+                                        ? FirebaseFirestore.instance
+                                            .collection('globiliveActiveStreams')
+                                            .doc(streamId)
+                                            .snapshots()
+                                        : null,
+                                    builder: (context, snapshot) {
+                                      int viewersCount = 0;
+                                      if (snapshot.hasData && snapshot.data!.exists) {
+                                        final data = snapshot.data!.data() as Map<String, dynamic>?;
+                                        viewersCount = data?['viewersCount'] ?? 0;
+                                      }
+                                      return Text(
+                                        viewersCount.toString(),
+                                        style: textTheme(context).labelSmall
+                                            ?.copyWith(
+                                              color: colorScheme(context).onPrimary,
+                                              letterSpacing: 0,
+                                              fontSize: 9,
+                                            ),
+                                      );
+                                    },
                                   ),
                                 ],
                               ),
@@ -92,9 +114,15 @@ class StreamerPKBattleMatchHeaderWidget extends StatelessWidget {
                       padding: const EdgeInsets.all(2),
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(100),
-                        child: const Image(
-                          image: AssetImage(AppImages.addTask),
-                        ),
+                        child: currentUser?.photoURL != null
+                            ? Image.network(
+                                currentUser!.photoURL!,
+                                fit: BoxFit.cover,
+                              )
+                            : const Image(
+                                image: AssetImage(AppImages.addTask),
+                                fit: BoxFit.cover,
+                              ),
                       ),
                     ),
                   ),

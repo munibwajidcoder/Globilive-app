@@ -85,31 +85,30 @@ class _ModeSelector extends StatelessWidget {
               }
             },
             child: AnimatedContainer(
-              duration: const Duration(milliseconds: 250),
-              margin: const EdgeInsets.symmetric(horizontal: 10),
-              padding: isSelected
-                  ? const EdgeInsets.symmetric(horizontal: 14, vertical: 6)
-                  : EdgeInsets.zero,
-              decoration: isSelected
-                  ? BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(25),
-                      boxShadow: [
+              duration: const Duration(milliseconds: 300),
+              curve: Curves.easeOutCubic,
+              margin: const EdgeInsets.symmetric(horizontal: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              decoration: BoxDecoration(
+                color: isSelected ? Colors.white : Colors.white.withOpacity(0.05),
+                borderRadius: BorderRadius.circular(25),
+                boxShadow: isSelected
+                    ? [
                         BoxShadow(
-                          color: Colors.white.withOpacity(0.3),
-                          blurRadius: 12,
+                          color: Colors.white.withOpacity(0.4),
+                          blurRadius: 15,
                           spreadRadius: 1,
                         ),
-                      ],
-                    )
-                  : const BoxDecoration(),
+                      ]
+                    : [],
+              ),
               child: Center(
                 child: Text(
                   modeLabels[mode]!,
                   style: TextStyle(
-                    color: isSelected ? Colors.black : Colors.white,
-                    fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
-                    fontSize: 15,
+                    color: isSelected ? Colors.black : Colors.white.withOpacity(0.7),
+                    fontWeight: isSelected ? FontWeight.w900 : FontWeight.w600,
+                    fontSize: 14,
                     letterSpacing: 0.5,
                   ),
                 ),
@@ -470,6 +469,9 @@ class _MainControls extends StatelessWidget {
   }) async {
     final songSheet = context.findAncestorStateOfType<SoundListSheetState>();
     songSheet?.stopAudio();
+    if (context.mounted) {
+      Provider.of<MediaProvider>(context, listen: false).setSelectedMedia(file);
+    }
     final result = await Navigator.push<bool>(
       context,
       MaterialPageRoute(

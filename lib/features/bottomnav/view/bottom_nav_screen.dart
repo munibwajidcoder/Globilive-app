@@ -9,14 +9,14 @@ import 'package:globilive/features/user_profile/view/my_profile_screen.dart';
 
 class BottomNavigationScreen extends StatefulWidget {
   final int initialIndex;
-  const BottomNavigationScreen({super.key, this.initialIndex = 4});
+  const BottomNavigationScreen({super.key, this.initialIndex = 0});
 
   @override
   State<BottomNavigationScreen> createState() => _BottomNavigationScreenState();
 }
 
 class _BottomNavigationScreenState extends State<BottomNavigationScreen> {
-  int currentIndex = 4;
+  int currentIndex = 0;
 
   final List<Widget> screens = [
     ShortVideoScreen(),

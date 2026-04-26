@@ -7,6 +7,8 @@ import 'package:globilive/routes/app_routes_names.dart';
 import 'package:shimmer/shimmer.dart';
 import 'package:globilive/features/explore/models/stream_model.dart';
 import 'package:globilive/features/explore/widgets/stream_card_widget.dart';
+import 'package:globilive/firebase_services/providers/live_stream_provider.dart';
+import 'package:provider/provider.dart';
 
 class ExploreScreen extends StatefulWidget {
   const ExploreScreen({super.key});
@@ -18,63 +20,17 @@ class ExploreScreen extends StatefulWidget {
 class _ExploreScreenState extends State<ExploreScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
-  bool _isLoading = true;
-  List<StreamModel> allStreams = [];
   final List<String> _tabTitles = ["Live", "Audio", "Multi", "PK"];
 
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 4, vsync: this);
-    _loadStreams();
-  }
-
-  Future<void> _loadStreams() async {
-    await Future.delayed(const Duration(seconds: 2));
-    if (!mounted) return;
-    setState(() {
-      _isLoading = false;
-      allStreams = [
-        ...List.generate(
-          10,
-          (index) => StreamModel(
-            id: 'audio$index',
-            title: 'Audio Stream $index',
-            hostName: 'Host $index',
-            viewers: 100 + index * 5,
-            thumbnailUrl: '',
-            type: StreamType.audio,
-          ),
-        ),
-        ...List.generate(
-          10,
-          (index) => StreamModel(
-            id: 'single$index',
-            title: 'Single Stream $index',
-            hostName: 'Host $index',
-            viewers: 80 + index * 3,
-            thumbnailUrl: 'https://picsum.photos/seed/single$index/400/200',
-            type: StreamType.live,
-          ),
-        ),
-        ...List.generate(
-          10,
-          (index) => StreamModel(
-            id: 'multi$index',
-            title: 'Multi Broadcast $index',
-            hostName: 'Host $index',
-            viewers: 200 + index * 10,
-            thumbnailUrl: 'https://picsum.photos/seed/multi$index/400/200',
-            type: StreamType.multi,
-          ),
-        ),
-      ];
-    });
   }
 
   @override
   void dispose() {
-    _tabController.dispose(); // ✅ important
+    _tabController.dispose();
     super.dispose();
   }
 
@@ -93,9 +49,11 @@ class _ExploreScreenState extends State<ExploreScreen>
   }
 
   Widget _buildStreamGrid(StreamType type) {
-    final streams = allStreams.where((s) => s.type == type).toList();
-    return _isLoading
-        ? GridView.builder(
+    return StreamBuilder<List<StreamModel>>(
+      stream: context.read<LiveStreamProvider>().getStreams(type),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return GridView.builder(
             gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: 2,
               mainAxisSpacing: 0,
@@ -104,56 +62,90 @@ class _ExploreScreenState extends State<ExploreScreen>
             ),
             itemCount: 6,
             itemBuilder: (context, index) => _buildShimmerCard(),
-          )
-        : GridView.builder(
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 2,
-              mainAxisSpacing: 0,
-              crossAxisSpacing: 0,
-              childAspectRatio: 0.8,
-            ),
-            itemCount: streams.length,
-            itemBuilder: (context, index) {
-              final stream = streams[index];
-              return TweenAnimationBuilder<double>(
-                tween: Tween<double>(begin: 0, end: 1),
-                duration: Duration(milliseconds: 400 + index * 50),
-                builder: (context, value, child) {
-                  return Opacity(
-                    opacity: value,
-                    child: Transform.translate(
-                      offset: Offset(50 * (1 - value), 0),
-                      child: child,
-                    ),
-                  );
-                },
-                child: Container(
-                  decoration: BoxDecoration(
-                    border: Border.all(color: Colors.white, width: 1),
-                  ),
-                  child: stream.type == StreamType.audio
-                      ? AudioStreamCardWidget(stream: stream)
-                      : StreamCardWidget(
-                          stream: stream,
-                          onTap: () {
-                            if (!mounted) return; // ✅ safe navigation
-                            if (stream.type == StreamType.live) {
-                              Navigator.pushNamed(
-                                context,
-                                AppRouteNames.viewerSingleLiveStreamScreen,
-                              );
-                            } else if (stream.type == StreamType.multi) {
-                              Navigator.pushNamed(
-                                context,
-                                AppRouteNames.viewerMultiGuestLiveStreamscreen,
-                              );
-                            }
-                          },
-                        ),
-                ),
-              );
-            },
           );
+        }
+
+        if (snapshot.hasError) {
+          return Center(child: Text("Error: ${snapshot.error}", style: const TextStyle(color: Colors.white)));
+        }
+
+        final streams = snapshot.data ?? [];
+
+        if (streams.isEmpty) {
+          return Center(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.tv_off, size: 64, color: Colors.white.withOpacity(0.5)),
+                const SizedBox(height: 16),
+                Text(
+                  "No Active ${type.name.toUpperCase()} Streams",
+                  style: TextStyle(color: Colors.white.withOpacity(0.7), fontSize: 18, fontWeight: FontWeight.bold),
+                ),
+              ],
+            ),
+          );
+        }
+
+        return GridView.builder(
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 2,
+            mainAxisSpacing: 0,
+            crossAxisSpacing: 0,
+            childAspectRatio: 0.8,
+          ),
+          itemCount: streams.length,
+          itemBuilder: (context, index) {
+            final stream = streams[index];
+            return TweenAnimationBuilder<double>(
+              tween: Tween<double>(begin: 0, end: 1),
+              duration: Duration(milliseconds: 300 + index * 30),
+              builder: (context, value, child) {
+                return Opacity(
+                  opacity: value,
+                  child: Transform.scale(
+                    scale: 0.9 + (0.1 * value),
+                    child: child,
+                  ),
+                );
+              },
+              child: Container(
+                decoration: BoxDecoration(
+                  border: Border.all(color: Colors.white.withOpacity(0.1), width: 0.5),
+                ),
+                child: stream.type == StreamType.audio
+                    ? AudioStreamCardWidget(stream: stream)
+                    : StreamCardWidget(
+                        stream: stream,
+                        onTap: () {
+                          if (!mounted) return;
+                          if (stream.type == StreamType.live) {
+                            Navigator.pushNamed(
+                              context,
+                              AppRouteNames.viewerSingleLiveStreamScreen,
+                              arguments: stream,
+                            );
+                          } else if (stream.type == StreamType.multi) {
+                            Navigator.pushNamed(
+                              context,
+                              AppRouteNames.viewerMultiGuestLiveStreamscreen,
+                              arguments: stream,
+                            );
+                          } else if (stream.type == StreamType.pk) {
+                            Navigator.pushNamed(
+                              context,
+                              AppRouteNames.viewerPkMatchScreen,
+                              arguments: stream,
+                            );
+                          }
+                        },
+                      ),
+              ),
+            );
+          },
+        );
+      },
+    );
   }
 
   Widget _buildButtonTabBar(BuildContext context) {
@@ -268,7 +260,7 @@ class _ExploreScreenState extends State<ExploreScreen>
               _buildStreamGrid(StreamType.live),
               _buildStreamGrid(StreamType.audio),
               _buildStreamGrid(StreamType.multi),
-              ViewerPkMatchesListScreen(matchups: matchups),
+              _buildStreamGrid(StreamType.pk), // Make PK dynamic too
             ],
           ),
         ),

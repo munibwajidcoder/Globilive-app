@@ -1,11 +1,16 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:globilive/core/constants/app_images.dart';
+import 'package:globilive/firebase_services/providers/live_stream_provider.dart';
+import 'package:globilive/firebase_services/services/pk_invite_service.dart';
 import 'package:globilive/routes/app_routes_names.dart';
+import 'package:globilive/widgets/custom_snackbar.dart';
+import 'package:provider/provider.dart';
 
 class PkBattleCountdown extends StatefulWidget {
   final int initialCountdown;
-  const PkBattleCountdown({super.key, this.initialCountdown = 5});
+  final String inviteId;
+  const PkBattleCountdown({super.key, this.initialCountdown = 5, required this.inviteId});
 
   @override
   State<PkBattleCountdown> createState() => _PkBattleCountdownState();
@@ -14,20 +19,66 @@ class PkBattleCountdown extends StatefulWidget {
 class _PkBattleCountdownState extends State<PkBattleCountdown> {
   late int countdown;
   Timer? timer;
+  StreamSubscription? _statusSubscription;
+  final PkInviteService _inviteService = PkInviteService();
 
   @override
   void initState() {
     super.initState();
     countdown = widget.initialCountdown;
+    _listenToInviteStatus();
+  }
+
+  void _listenToInviteStatus() {
+    debugPrint("📡 Listening to PK invite status for: ${widget.inviteId}");
+    _statusSubscription = _inviteService.listenToInvite(widget.inviteId).listen((invite) {
+      if (invite == null) {
+        debugPrint("⚠️ Invite not found: ${widget.inviteId}");
+        return;
+      }
+
+      debugPrint("🔔 PK Invite status updated: ${invite.status}");
+
+      if (invite.status == PkInviteStatus.accepted) {
+        debugPrint("✅ Invite accepted! Starting countdown...");
+        _startTimer(invite);
+      } else if (invite.status == PkInviteStatus.declined) {
+        debugPrint("❌ Invite declined by opponent.");
+        if (mounted) {
+          showSnackbar(message: "PK Invite Declined", isError: true);
+          Navigator.pop(context);
+        }
+      }
+    }, onError: (e) {
+      debugPrint("❌ Error listening to invite status: $e");
+    });
+  }
+
+  void _startTimer(PkInvite invite) {
+    if (timer != null && timer!.isActive) return; // Prevent multiple timers
+    
     timer = Timer.periodic(const Duration(seconds: 1), (t) {
       if (countdown > 1) {
-        setState(() => countdown--);
+        if (mounted) setState(() => countdown--);
       } else {
         t.cancel();
-        Navigator.pushReplacementNamed(
-          context,
-          AppRouteNames.streamerPkMatchScreen,
-        );
+        if (mounted) {
+          debugPrint("🚀 Countdown finished. Linking stream and navigating...");
+          
+          final provider = context.read<LiveStreamProvider>();
+          
+          // Update our own stream to PK mode and save opponent info for our viewers
+          provider.linkStreamToPk(
+            pkChannelId: provider.currentStreamId ?? '',
+            opponentName: invite.inviteeName,
+            opponentImage: invite.inviteeAvatar,
+          );
+          
+          Navigator.pushReplacementNamed(
+            context,
+            AppRouteNames.streamerPkMatchScreen,
+          );
+        }
       }
     });
   }
@@ -35,6 +86,7 @@ class _PkBattleCountdownState extends State<PkBattleCountdown> {
   @override
   void dispose() {
     timer?.cancel();
+    _statusSubscription?.cancel();
     super.dispose();
   }
 

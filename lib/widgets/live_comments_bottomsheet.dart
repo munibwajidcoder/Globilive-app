@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:globilive/widgets/custom_snackbar.dart';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:globilive/firebase_services/providers/live_stream_provider.dart';
+import 'package:provider/provider.dart';
+
 class LiveCommentsBottomSheet extends StatefulWidget {
   const LiveCommentsBottomSheet({super.key});
 
@@ -10,118 +14,37 @@ class LiveCommentsBottomSheet extends StatefulWidget {
 }
 
 class _LiveCommentsBottomSheetState extends State<LiveCommentsBottomSheet> {
-  List<Map<String, String>> comments = [
-    {
-      "user": "Ali",
-      "text": "This is awesome 🔥",
-      "image": "https://i.pravatar.cc/150?img=1",
-      "time": "2m ago",
-    },
-    {
-      "user": "Sara",
-      "text": "Nice stream!",
-      "image": "https://i.pravatar.cc/150?img=2",
-      "time": "3m ago",
-    },
-    {
-      "user": "John",
-      "text": "Hello everyone 👋",
-      "image": "https://i.pravatar.cc/150?img=3",
-      "time": "5m ago",
-    },
-    {
-      "user": "Zara",
-      "text": "Great vibes 🎶",
-      "image": "https://i.pravatar.cc/150?img=4",
-      "time": "10m ago",
-    },
-    {
-      "user": "Omar",
-      "text": "Keep it up 💯",
-      "image": "https://i.pravatar.cc/150?img=5",
-      "time": "12m ago",
-    },
-    {
-      "user": "Hina",
-      "text": "Love this stream 😍",
-      "image": "https://i.pravatar.cc/150?img=6",
-      "time": "15m ago",
-    },
-    {
-      "user": "David",
-      "text": "Greetings from UK 🇬🇧",
-      "image": "https://i.pravatar.cc/150?img=7",
-      "time": "18m ago",
-    },
-    {
-      "user": "Ayesha",
-      "text": "Such good energy ✨",
-      "image": "https://i.pravatar.cc/150?img=8",
-      "time": "20m ago",
-    },
-    {
-      "user": "Michael",
-      "text": "I like the setup 👍",
-      "image": "https://i.pravatar.cc/150?img=9",
-      "time": "22m ago",
-    },
-    {
-      "user": "Noor",
-      "text": "Best live today ❤️",
-      "image": "https://i.pravatar.cc/150?img=10",
-      "time": "25m ago",
-    },
-    {
-      "user": "Chris",
-      "text": "Yo, that’s cool 😎",
-      "image": "https://i.pravatar.cc/150?img=11",
-      "time": "28m ago",
-    },
-    {
-      "user": "Fatima",
-      "text": "Big fan of this 🥳",
-      "image": "https://i.pravatar.cc/150?img=12",
-      "time": "30m ago",
-    },
-    {
-      "user": "Rizwan",
-      "text": "Shoutout please 🙌",
-      "image": "https://i.pravatar.cc/150?img=13",
-      "time": "32m ago",
-    },
-    {
-      "user": "Sophia",
-      "text": "Sending love 💕",
-      "image": "https://i.pravatar.cc/150?img=14",
-      "time": "35m ago",
-    },
-    {
-      "user": "Bilal",
-      "text": "Cool stream bro 👏",
-      "image": "https://i.pravatar.cc/150?img=15",
-      "time": "40m ago",
-    },
-  ];
+  String _formatTimeAgo(DateTime date) {
+    final diff = DateTime.now().difference(date);
+    if (diff.inDays > 0) return '${diff.inDays}d ago';
+    if (diff.inHours > 0) return '${diff.inHours}h ago';
+    if (diff.inMinutes > 0) return '${diff.inMinutes}m ago';
+    return 'now';
+  }
 
-  void _showCommentActions(int index) {
-    final comment = comments[index];
+  void _showCommentActions(String commentId, String user) {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: const Text("Comment Actions"),
-        content: Text("Choose an action for '${comment["user"]}'"),
+        content: Text("Choose an action for '$user'"),
         actions: [
           TextButton.icon(
             icon: const Icon(Icons.delete, color: Colors.red),
             label: const Text("Delete", style: TextStyle(color: Colors.red)),
-            onPressed: () {
+            onPressed: () async {
               Navigator.pop(context);
-              setState(() {
-                comments.removeAt(index);
-              });
-              Navigator.pop(context);
-              showSnackbar(message: "Comment deleted", isError: true);
+              final streamId = context.read<LiveStreamProvider>().currentStreamId;
+              if (streamId != null) {
+                await FirebaseFirestore.instance
+                    .collection('globiliveActiveStreams')
+                    .doc(streamId)
+                    .collection('comments')
+                    .doc(commentId)
+                    .delete();
+                if (mounted) showSnackbar(message: "Comment deleted", isError: true);
+              }
             },
           ),
           TextButton.icon(
@@ -129,11 +52,6 @@ class _LiveCommentsBottomSheetState extends State<LiveCommentsBottomSheet> {
             label: const Text("Block", style: TextStyle(color: Colors.orange)),
             onPressed: () {
               Navigator.pop(context);
-              setState(() {
-                comments.removeAt(index);
-              });
-              Navigator.pop(context);
-              final user = comment["user"];
               showSnackbar(message: "$user has been blocked 🚫");
             },
           ),
@@ -186,74 +104,108 @@ class _LiveCommentsBottomSheetState extends State<LiveCommentsBottomSheet> {
             ),
             const Divider(height: 1),
             Expanded(
-              child: ListView.builder(
-                controller: controller,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 8,
-                ),
-                itemCount: comments.length,
-                itemBuilder: (context, index) {
-                  final comment = comments[index];
-                  return GestureDetector(
-                    onLongPress: () => _showCommentActions(index),
-                    child: Container(
-                      margin: const EdgeInsets.symmetric(vertical: 6),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          CircleAvatar(
-                            radius: 20,
-                            backgroundImage: NetworkImage(comment["image"]!),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Text(
-                                      comment["user"]!,
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.w600,
-                                        fontSize: 15,
-                                      ),
+              child: Builder(
+                builder: (context) {
+                  final streamId = context.watch<LiveStreamProvider>().currentStreamId;
+                  if (streamId == null) return const Center(child: Text("Not live"));
+                  
+                  return StreamBuilder<QuerySnapshot>(
+                    stream: FirebaseFirestore.instance
+                        .collection('globiliveActiveStreams')
+                        .doc(streamId)
+                        .collection('comments')
+                        .orderBy('createdAt', descending: true)
+                        .snapshots(),
+                    builder: (context, snapshot) {
+                      if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
+                      final comments = snapshot.data!.docs;
+                      if (comments.isEmpty) return const Center(child: Text("No comments yet"));
+                      
+                      return ListView.builder(
+                        controller: controller,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        itemCount: comments.length,
+                        itemBuilder: (context, index) {
+                          final doc = comments[index];
+                          final data = doc.data() as Map<String, dynamic>;
+                          final user = data['username'] ?? 'User';
+                          final text = data['message'] ?? '';
+                          final image = data['userProfile'] ?? '';
+                          final isSpecialEvent = data['isSpecialEvent'] == true;
+                          final createdAt = data['createdAt'] as Timestamp?;
+                          final timeStr = createdAt != null ? _formatTimeAgo(createdAt.toDate()) : 'now';
+
+                          if (isSpecialEvent) {
+                            return const SizedBox.shrink(); // Hide special events from this sheet
+                          }
+
+                          return GestureDetector(
+                            onLongPress: () => _showCommentActions(doc.id, user),
+                            child: Container(
+                              margin: const EdgeInsets.symmetric(vertical: 6),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  CircleAvatar(
+                                    radius: 20,
+                                    backgroundImage: image.isNotEmpty ? NetworkImage(image) : null,
+                                    child: image.isEmpty ? const Icon(Icons.person) : null,
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.spaceBetween,
+                                          children: [
+                                            Text(
+                                              user,
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.w600,
+                                                fontSize: 15,
+                                              ),
+                                            ),
+                                            Text(
+                                              timeStr,
+                                              style: TextStyle(
+                                                fontSize: 12,
+                                                color: Colors.grey[600],
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 12,
+                                            vertical: 8,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: Colors.grey[100],
+                                            borderRadius: BorderRadius.circular(12),
+                                          ),
+                                          child: Text(
+                                            text,
+                                            style: const TextStyle(fontSize: 14),
+                                          ),
+                                        ),
+                                      ],
                                     ),
-                                    Text(
-                                      comment["time"] ?? "",
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        color: Colors.grey[600],
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 4),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
-                                    vertical: 8,
                                   ),
-                                  decoration: BoxDecoration(
-                                    color: Colors.grey[100],
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                  child: Text(
-                                    comment["text"]!,
-                                    style: const TextStyle(fontSize: 14),
-                                  ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
-                          ),
-                        ],
-                      ),
-                    ),
+                          );
+                        },
+                      );
+                    }
                   );
-                },
+                }
               ),
             ),
           ],

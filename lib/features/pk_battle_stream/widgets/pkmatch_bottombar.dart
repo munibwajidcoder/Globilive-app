@@ -3,18 +3,21 @@ import 'package:flutter_svg/svg.dart';
 import 'package:globilive/core/constants/app_colors.dart';
 import 'package:globilive/core/constants/app_images.dart';
 import 'package:globilive/core/constants/constants.dart';
-import 'package:globilive/features/pk_battle_stream/models/chatmodal.dart';
 import 'package:globilive/widgets/gifts_bottomsheet.dart';
 import 'package:globilive/widgets/heart_pop_animation_widget.dart';
 import 'package:globilive/widgets/custom_textform_field.dart';
 
 class PkMatchBottomBar extends StatefulWidget {
   final GlobalKey<HeartPopWidgetState> heartpopkey;
-  final Function(ChatMessage) onSendMessage;
+  final VoidCallback onSendLike;
+  final ValueChanged<String> onSendMessage;
+  final String streamId;
   const PkMatchBottomBar({
     super.key,
     required this.heartpopkey,
+    required this.onSendLike,
     required this.onSendMessage,
+    required this.streamId,
   });
 
   @override
@@ -26,9 +29,7 @@ class _PkMatchBottomBarState extends State<PkMatchBottomBar> {
 
   void _sendMessage() {
     if (messageController.text.isNotEmpty) {
-      widget.onSendMessage(
-        ChatMessage(username: "You", message: messageController.text),
-      );
+      widget.onSendMessage(messageController.text.trim());
       messageController.clear();
     }
   }
@@ -63,6 +64,7 @@ class _PkMatchBottomBarState extends State<PkMatchBottomBar> {
               const SizedBox(width: 8),
               StartAnimationButton(
                 onPressed: () {
+                  widget.onSendLike();
                   widget.heartpopkey.currentState?.playAnimation();
                 },
               ),
@@ -76,7 +78,7 @@ class _PkMatchBottomBarState extends State<PkMatchBottomBar> {
                     builder: (context) {
                       return SizedBox(
                         height: MediaQuery.of(context).size.height * 0.7,
-                        child: const GiftsBottomSheet(),
+                        child: GiftsBottomSheet(streamId: widget.streamId),
                       );
                     },
                   );

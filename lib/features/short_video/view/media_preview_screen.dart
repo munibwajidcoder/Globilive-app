@@ -10,6 +10,7 @@ import 'package:globilive/widgets/custom_textform_field.dart';
 import 'package:provider/provider.dart';
 import 'dart:io';
 import 'package:video_player/video_player.dart';
+import 'package:globilive/features/short_video/viewmodel/tab_provider.dart';
 
 class MediaPreviewScreen extends StatefulWidget {
   final File mediaFile;
@@ -236,23 +237,46 @@ class _MediaPreviewScreenState extends State<MediaPreviewScreen> {
               builder: (context, mediaProvider, child) {
                 return ElevatedButton(
                   onPressed: () {
+                    _showUploadProgressDialog(context, mediaProvider);
                     mediaProvider
                         .uploadShort(
-                          context,
-                          description: descriptionController.text.trim(),
-                          isVideo: widget.isVideo,
-                          selectedAudio: widget.musicData,
-                        )
+                      context,
+                      description: descriptionController.text.trim(),
+                      isVideo: widget.isVideo,
+                      selectedAudio: widget.musicData,
+                    )
                         .then((_) {
-                          widget.mediaFile.delete();
-                          widget.isVideo ? _videoController?.dispose() : null;
-                          Navigator.pushNamedAndRemoveUntil(
-                            context,
-                            AppRouteNames.bottomNavScreen,
-                            arguments: {'initialIndex': 2},
-                            (route) => false,
-                          );
-                        });
+                      // Close progress dialog
+                      Navigator.pop(context);
+
+                      // Show success dialog
+                      showDialog(
+                        context: context,
+                        builder: (context) => AlertDialog(
+                          backgroundColor: AppColors.primary,
+                          title: const Text("Success",
+                              style: TextStyle(color: Colors.white)),
+                          content: const Text(
+                              "Your video has been uploaded successfully!",
+                              style: TextStyle(color: Colors.white70)),
+                          actions: [
+                            TextButton(
+                              onPressed: () {
+                                Navigator.pop(context);
+                                _finishPosting();
+                              },
+                              child: const Text("OK",
+                                  style: TextStyle(color: Colors.white)),
+                            ),
+                          ],
+                        ),
+                      );
+                    }).catchError((e) {
+                      Navigator.pop(context);
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text("Upload failed: $e")),
+                      );
+                    });
                   },
                   style: ElevatedButton.styleFrom(
                     backgroundColor: Colors.blue,
@@ -269,6 +293,71 @@ class _MediaPreviewScreenState extends State<MediaPreviewScreen> {
           ),
         ],
       ),
+    );
+  }
+
+  void _showUploadProgressDialog(
+      BuildContext context, MediaProvider mediaProvider) {
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) {
+        return StatefulBuilder(
+          builder: (context, setState) {
+            return Consumer<MediaProvider>(
+              builder: (context, provider, child) {
+                return AlertDialog(
+                  backgroundColor: AppColors.primary,
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(15)),
+                  content: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text(
+                        "Uploading Video...",
+                        style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold),
+                      ),
+                      const SizedBox(height: 20),
+                      CircularProgressIndicator(
+                        value: provider.uploadProgress,
+                        backgroundColor: Colors.white24,
+                        valueColor: const AlwaysStoppedAnimation<Color>(
+                            AppColors.appPink),
+                      ),
+                      const SizedBox(height: 15),
+                      Text(
+                        "${(provider.uploadProgress * 100).toInt()}%",
+                        style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w500),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            );
+          },
+        );
+      },
+    );
+  }
+
+  void _finishPosting() {
+    // Set tab to For You (index 3) so user sees their new video
+    context.read<TabProvider>().updateSelectedIndex(3);
+    
+    widget.mediaFile.delete();
+    widget.isVideo ? _videoController?.dispose() : null;
+    
+    Navigator.pushNamedAndRemoveUntil(
+      context,
+      AppRouteNames.bottomNavScreen,
+      arguments: 0, // 0 is ShortVideoScreen in BottomNavigationScreen
+      (route) => false,
     );
   }
 

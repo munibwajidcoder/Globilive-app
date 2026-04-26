@@ -43,6 +43,7 @@ import 'package:globilive/firebase_services/providers/media_provider.dart';
 import 'package:globilive/routes/app_routes_names.dart';
 import 'package:globilive/routes/routes.dart';
 import 'package:globilive/widgets/custom_global_loader.dart';
+import 'package:globilive/firebase_services/providers/live_stream_provider.dart';
 import 'package:provider/provider.dart';
 
 class MyApp extends StatefulWidget {
@@ -107,6 +108,7 @@ class _MyAppState extends State<MyApp> {
           ),
         ),
         ChangeNotifierProvider(create: (_) => AuthProvider()),
+        ChangeNotifierProvider(create: (_) => LiveStreamProvider()),
         ChangeNotifierProvider(
           create: (_) =>
               ProfileController(userProfile: getDefaultUserProfile()),
@@ -119,6 +121,7 @@ class _MyAppState extends State<MyApp> {
         theme: AppTheme.instance.lightheme,
         initialRoute: AppRouteNames.splashScreen,
         navigatorKey: NavigationService.navigatorKey,
+        navigatorObservers: [NavigationService.routeObserver],
         onGenerateRoute: AppRoutes.generateRoute,
         routes: {
           AppRouteNames.incomingCallScreen: (context) {

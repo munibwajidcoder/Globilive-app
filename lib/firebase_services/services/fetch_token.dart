@@ -17,15 +17,20 @@ class FetchToken {
         throw Exception('Agora credentials not configured');
       }
 
-      return AgoraTokenGenerator.generateDynamicKey(
+      final token = AgoraTokenGenerator.generateDynamicKey(
         appId: appId,
         appCertificate: appCertificate,
         channelName: channelId,
         uid: uid,
         expireTimeInSeconds: 3600,
       );
+      
+      print('✅ Agora Token Generated for channel: $channelId, UID: $uid');
+      print('🎫 Token: $token');
+      
+      return token;
     } catch (e) {
-      print('Error generating token: $e');
+      print('❌ Error generating Agora token: $e');
       rethrow;
     }
   }

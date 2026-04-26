@@ -6,6 +6,7 @@ import 'package:globilive/features/short_video/viewmodel/following_provider.dart
 import 'package:globilive/features/short_video/viewmodel/for_you_provider.dart';
 import 'package:globilive/features/short_video/viewmodel/stem_provider.dart';
 import 'package:globilive/features/short_video/viewmodel/explore_provider.dart';
+import 'package:globilive/firebase_services/providers/user_manager.dart';
 import 'package:provider/provider.dart';
 
 class LikeButton extends StatefulWidget {
@@ -101,10 +102,10 @@ class _LikeButtonState extends State<LikeButton> {
 
     if (provider != null) {
       try {
-        // still notify provider to perform any backend sync; provider's
-        // notifyListeners may rebuild provider consumers but local cache
-        // ensures this button's UI stays as the user expects.
-        provider.toggleLike(widget.index);
+        final userId = context.read<UserManager>().currentUser?.userId;
+        if (userId != null) {
+          provider.toggleLike(widget.index, userId);
+        }
       } catch (_) {
         // ignore if provider doesn't implement toggleLike
       }

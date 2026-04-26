@@ -1,6 +1,6 @@
 plugins {
     id("com.android.application")
-    id("kotlin-android")
+    id("org.jetbrains.kotlin.android")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
     id("com.google.gms.google-services")
@@ -37,6 +37,11 @@ android {
             // TODO: Add your own signing config for the release build.
             // Signing with the debug keys for now, so `flutter run --release` works.
             signingConfig = signingConfigs.getByName("debug")
+            // Default off for compatibility with plugin ecosystems.
+            // Enable with: flutter build apk --release -PenableR8=true
+            val enableR8 = project.findProperty("enableR8")?.toString()?.toBooleanStrictOrNull() ?: false
+            isMinifyEnabled = enableR8
+            isShrinkResources = enableR8
         }
     }
 }

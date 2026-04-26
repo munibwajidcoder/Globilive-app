@@ -67,6 +67,7 @@ class UserManager extends ChangeNotifier with WidgetsBindingObserver {
     'isOnline': true,
     'lastSeen': FieldValue.serverTimestamp(),
     'isNotificationOn': true,
+    'isHost': true,
   };
 
   // ---------------------------- USER STREAM ----------------------------

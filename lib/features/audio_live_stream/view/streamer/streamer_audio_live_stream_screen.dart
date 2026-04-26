@@ -6,11 +6,14 @@ import 'package:globilive/features/audio_live_stream/model/seat_user_model.dart'
 import 'package:globilive/features/audio_live_stream/view/streamer/streamer_audio_live_stream_header.dart';
 import 'package:globilive/features/audio_live_stream/widgets/streamer_seat_grid_widget.dart';
 import 'package:globilive/features/audio_live_stream/widgets/user_selection_bottom_sheet.dart';
-import 'package:globilive/features/pk_battle_stream/models/chatmodal.dart';
 import 'package:globilive/widgets/heart_pop_animation_widget.dart';
 import 'package:globilive/routes/app_routes_names.dart';
 import 'package:globilive/widgets/live_comments_bottomsheet.dart';
 import 'package:globilive/widgets/live_viewers_drawer.dart';
+import 'package:provider/provider.dart';
+import 'package:globilive/firebase_services/providers/live_stream_provider.dart';
+import 'package:globilive/firebase_services/providers/user_manager.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 
 class StreamerAudioLiveStreamScreen extends StatefulWidget {
   final bool isHost;
@@ -30,28 +33,7 @@ class _StreamerAudioLiveStreamScreenState
   final GlobalKey<HeartPopWidgetState> heartPopKey =
       GlobalKey<HeartPopWidgetState>();
 
-  List<ChatMessage> chats = [
-    ChatMessage(
-      username: "Ramesh",
-      message: "joined the LIVE",
-      isSpecialEvent: true,
-    ),
-    ChatMessage(
-      username: "Ankush",
-      message: "joined the live",
-      isSpecialEvent: false,
-    ),
-    ChatMessage(
-      username: "chahat fateh",
-      message: "Joined the live",
-      isSpecialEvent: false,
-    ),
-    ChatMessage(
-      username: "Sumit",
-      message: "the broadcaster invites you to join the live",
-      isSpecialEvent: true,
-    ),
-  ];
+
   @override
   void initState() {
     super.initState();
@@ -72,15 +54,17 @@ class _StreamerAudioLiveStreamScreenState
     final int seatCount = args?["seats"] ?? 0;
     final Map<int, SeatUser> invitedUsers = {};
     void openBottomSheet(int index) {
+      final excludeUids = invitedUsers.values.map((u) => u.id).toSet();
       showModalBottomSheet(
         context: context,
         isScrollControlled: true,
         builder: (_) {
           return UserSelectionBottomSheet(
+            excludeUids: excludeUids,
             onUserSelected: (user) {
               setState(() {
                 invitedUsers[index] = SeatUser(
-                  id: '',
+                  id: user.uid,
                   name: user.name,
                   image: user.image,
                   caption: user.bio,
@@ -93,16 +77,22 @@ class _StreamerAudioLiveStreamScreenState
     }
 
     return SafeArea(
-      child: Scaffold(
-        key: _scaffoldKey,
-        endDrawer: const LiveViewerDrawer(),
-        body: Stack(
+      child: PopScope(
+        onPopInvokedWithResult: (didPop, result) {
+          if (didPop) {
+            context.read<LiveStreamProvider>().endMyStream();
+          }
+        },
+        child: Scaffold(
+          key: _scaffoldKey,
+          endDrawer: const LiveViewerDrawer(),
+          body: Stack(
           alignment: Alignment.center,
           children: [
             Container(
               height: height,
               width: width,
-              decoration: const BoxDecoration(
+              decoration: BoxDecoration(
                 image: DecorationImage(
                   image: AssetImage(AppImages.audiolivebakground),
                   fit: BoxFit.cover,
@@ -119,14 +109,21 @@ class _StreamerAudioLiveStreamScreenState
                   SizedBox(
                     height: height * 0.45,
                     child: SingleChildScrollView(
-                      child: SeatGrid(
-                        key: seatGridKey,
-                        seatCount: seatCount,
-                        width: width,
-                        height: height * 0.45,
-                        hostName: "Mohsin",
-                        hostImage: "https://i.pravatar.cc/150?img=10",
-                        isHost: widget.isHost,
+                      child: Builder(
+                        builder: (context) {
+                          final user = UserManager().currentUser;
+                          return SeatGrid(
+                            key: seatGridKey,
+                            seatCount: seatCount,
+                            width: width,
+                            height: height * 0.45,
+                            hostName: user?.name ?? "Host",
+                            hostImage: user?.profilePicture?.isNotEmpty == true 
+                                ? user!.profilePicture! 
+                                : "https://ui-avatars.com/api/?name=${user?.name ?? 'Host'}",
+                            isHost: widget.isHost,
+                          );
+                        }
                       ),
                     ),
                   ),
@@ -140,88 +137,113 @@ class _StreamerAudioLiveStreamScreenState
                 right: 20,
                 child: SizedBox(
                   height: 150,
-                  child: ListView.builder(
-                    shrinkWrap: true,
-                    itemCount: chats.length,
-                    itemBuilder: (context, index) {
-                      final messages = chats[index];
-                      final bool isNotif = messages.isSpecialEvent == true;
-                      final Color bubbleColor = isNotif
-                          ? AppColors.surfaceGrey.withOpacity(0.2)
-                          : colorScheme(context).primary;
-                      final Color textColor = isNotif
-                          ? colorScheme(context).surface
-                          : colorScheme(context).onPrimary;
+                  child: Builder(
+                    builder: (context) {
+                      final streamId = context.watch<LiveStreamProvider>().currentStreamId;
+                      if (streamId == null) return const SizedBox.shrink();
 
-                      return Align(
-                        alignment: Alignment.centerLeft,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 6,
-                          ),
-                          margin: const EdgeInsets.symmetric(vertical: 4),
-                          decoration: BoxDecoration(
-                            color: bubbleColor,
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (isNotif)
-                                CircleAvatar(
-                                  radius: 12,
-                                  backgroundColor: colorScheme(context).surface,
-                                  child: Icon(
-                                    Icons.notifications_rounded,
-                                    size: 14,
-                                    color: colorScheme(context).onSurface,
+                      return StreamBuilder<QuerySnapshot>(
+                        stream: FirebaseFirestore.instance
+                            .collection('globiliveActiveStreams')
+                            .doc(streamId)
+                            .collection('comments')
+                            .orderBy('createdAt', descending: true)
+                            .limit(50)
+                            .snapshots(),
+                        builder: (context, snapshot) {
+                          if (!snapshot.hasData) return const SizedBox.shrink();
+
+                          final comments = snapshot.data!.docs;
+                          return ListView.builder(
+                            shrinkWrap: true,
+                            reverse: true,
+                            itemCount: comments.length,
+                            itemBuilder: (context, index) {
+                              final data = comments[index].data() as Map<String, dynamic>;
+                              final bool isNotif = data['isSpecialEvent'] == true;
+                              final String username = data['username'] ?? 'User';
+                              final String message = data['message'] ?? '';
+                              
+                              final Color bubbleColor = isNotif
+                                  ? AppColors.surfaceGrey.withOpacity(0.2)
+                                  : colorScheme(context).primary;
+                              final Color textColor = isNotif
+                                  ? colorScheme(context).surface
+                                  : colorScheme(context).onPrimary;
+
+                              return Align(
+                                alignment: Alignment.centerLeft,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 6,
                                   ),
-                                )
-                              else
-                                CircleAvatar(
-                                  radius: 11,
-                                  backgroundImage: NetworkImage(
-                                    'https://i.pravatar.cc/100?u=${messages.username}',
+                                  margin: const EdgeInsets.symmetric(vertical: 4),
+                                  decoration: BoxDecoration(
+                                    color: bubbleColor,
+                                    borderRadius: BorderRadius.circular(8),
                                   ),
-                                ),
-                              const SizedBox(width: 6),
-                              if (!isNotif)
-                                Text(
-                                  messages.username,
-                                  style: textTheme(context).labelSmall
-                                      ?.copyWith(
-                                        color: AppColors.appYellow,
-                                        fontWeight: FontWeight.w600,
-                                        fontSize: 11,
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      if (isNotif)
+                                        CircleAvatar(
+                                          radius: 12,
+                                          backgroundColor: colorScheme(context).surface,
+                                          child: Icon(
+                                            Icons.notifications_rounded,
+                                            size: 14,
+                                            color: colorScheme(context).onSurface,
+                                          ),
+                                        )
+                                      else
+                                        CircleAvatar(
+                                          radius: 11,
+                                          backgroundImage: NetworkImage(
+                                            data['userProfile'] ?? 'https://i.pravatar.cc/100?u=$username',
+                                          ),
+                                        ),
+                                      const SizedBox(width: 6),
+                                      if (!isNotif)
+                                        Text(
+                                          username,
+                                          style: textTheme(context).labelSmall
+                                              ?.copyWith(
+                                                color: AppColors.appYellow,
+                                                fontWeight: FontWeight.w600,
+                                                fontSize: 11,
+                                              ),
+                                        ),
+                                      if (!isNotif) const SizedBox(width: 6),
+                                      Flexible(
+                                        child: Text(
+                                          message,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: textTheme(context).labelSmall
+                                              ?.copyWith(
+                                                fontSize: 11,
+                                                color: textColor,
+                                              ),
+                                        ),
                                       ),
-                                ),
-                              if (!isNotif) const SizedBox(width: 6),
-                              Flexible(
-                                child: Text(
-                                  messages.message,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: textTheme(context).labelSmall
-                                      ?.copyWith(
-                                        fontSize: 11,
-                                        color: textColor,
-                                      ),
-                                ),
-                              ),
-                              if (isNotif)
-                                Padding(
-                                  padding: const EdgeInsets.only(left: 6),
-                                  child: Icon(
-                                    Icons.arrow_forward_ios_rounded,
-                                    size: 14,
-                                    color: textColor,
+                                      if (isNotif)
+                                        Padding(
+                                          padding: const EdgeInsets.only(left: 6),
+                                          child: Icon(
+                                            Icons.arrow_forward_ios_rounded,
+                                            size: 14,
+                                            color: textColor,
+                                          ),
+                                        ),
+                                    ],
                                   ),
                                 ),
-                            ],
-                          ),
-                        ),
+                              );
+                            },
+                          );
+                        }
                       );
-                    },
+                    }
                   ),
                 ),
               ),
@@ -316,12 +338,17 @@ class _StreamerAudioLiveStreamScreenState
                                 ),
                               ),
                               TextButton(
-                                onPressed: () {
-                                  Navigator.pushReplacementNamed(
-                                    context,
-                                    AppRouteNames.bottomNavScreen,
-                                    arguments: 2,
-                                  );
+                                onPressed: () async {
+                                  await context
+                                      .read<LiveStreamProvider>()
+                                      .endMyStream();
+                                  if (context.mounted) {
+                                    Navigator.pushReplacementNamed(
+                                      context,
+                                      AppRouteNames.bottomNavScreen,
+                                      arguments: 0,
+                                    );
+                                  }
                                 },
                                 child: const Text(
                                   "Yes",
@@ -372,6 +399,7 @@ class _StreamerAudioLiveStreamScreenState
             ),
           ],
         ),
+      ),
       ),
     );
   }

@@ -925,4 +925,6 @@ Future<T> _engineLock<T>(Future<T> Function() action) async {
 class NavigationService {
   static final GlobalKey<NavigatorState> navigatorKey =
       GlobalKey<NavigatorState>();
+  static final RouteObserver<PageRoute> routeObserver =
+      RouteObserver<PageRoute>();
 }

@@ -7,7 +7,8 @@ import 'package:provider/provider.dart';
 
 
 class CommentButton extends StatelessWidget {
-  const CommentButton({super.key});
+  final String shortId;
+  const CommentButton({super.key, required this.shortId});
 
   void _showCommentsSheet(BuildContext context) {
     showModalBottomSheet(
@@ -17,7 +18,7 @@ class CommentButton extends StatelessWidget {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20.0)),
       ),
-      builder: (BuildContext context) => const CommentSection(),
+      builder: (BuildContext context) => CommentSection(shortId: shortId),
     );
   }
 
@@ -43,7 +44,8 @@ class CommentButton extends StatelessWidget {
 }
 
 class CommentSection extends StatefulWidget {
-  const CommentSection({super.key});
+  final String shortId;
+  const CommentSection({super.key, required this.shortId});
 
   @override
   CommentSectionState createState() => CommentSectionState();
@@ -55,6 +57,14 @@ class CommentSectionState extends State<CommentSection> {
   int? _replyingToIndex;
   String? _replyingToUser;
   Set<int> expandedReplies = {};
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      context.read<CommentProvider>().fetchComments(widget.shortId);
+    });
+  }
 
   @override
   void dispose() {
@@ -106,8 +116,9 @@ class CommentSectionState extends State<CommentSection> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 CircleAvatar(
-                                  backgroundImage:
-                                      AssetImage(AppImages.profileDp),
+                                  backgroundImage: comment.userProfile.isNotEmpty
+                                      ? NetworkImage(comment.userProfile)
+                                      : AssetImage(AppImages.profileDp) as ImageProvider,
                                 ),
                                 const SizedBox(width: 10),
                                 Expanded(
@@ -259,8 +270,9 @@ class CommentSectionState extends State<CommentSection> {
                                             CrossAxisAlignment.start,
                                         children: [
                                           CircleAvatar(
-                                            backgroundImage:
-                                                AssetImage(AppImages.profileDp),
+                                            backgroundImage: reply.userProfile.isNotEmpty
+                                                ? NetworkImage(reply.userProfile)
+                                                : AssetImage(AppImages.profileDp) as ImageProvider,
                                             radius: 15,
                                           ),
                                           const SizedBox(width: 10),
@@ -323,14 +335,14 @@ class CommentSectionState extends State<CommentSection> {
                           if (_commentController.text.isNotEmpty) {
                             if (_replyingToIndex != null) {
                               commentProvider.addReply(
-                                  _replyingToIndex!, _commentController.text);
+                                  context, _replyingToIndex!, _commentController.text);
                               setState(() {
                                 _replyingToIndex = null;
                                 _replyingToUser = null;
                               });
                             } else {
                               commentProvider
-                                  .addComment(_commentController.text);
+                                  .addComment(context, _commentController.text);
                             }
                             _commentController.clear();
                           }

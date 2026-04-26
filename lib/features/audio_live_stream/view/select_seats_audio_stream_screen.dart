@@ -6,6 +6,9 @@ import 'package:globilive/routes/app_routes_names.dart';
 import 'package:globilive/widgets/custom_elevated_button.dart';
 import 'package:globilive/widgets/custom_snackbar.dart';
 import 'package:globilive/widgets/stream_countdown_widget.dart';
+import 'package:provider/provider.dart';
+import 'package:globilive/firebase_services/providers/live_stream_provider.dart';
+import 'package:globilive/features/explore/models/stream_model.dart';
 
 class SelectSeatsAudioStreamScreen extends StatefulWidget {
   const SelectSeatsAudioStreamScreen({super.key});
@@ -25,21 +28,35 @@ class _SelectSeatsAudioStreamScreenState
     setState(() {
       countdown = 3;
     });
-    Timer.periodic(const Duration(seconds: 1), (timer) {
+    Timer.periodic(const Duration(seconds: 1), (timer) async {
       if (countdown > 1) {
         setState(() {
           countdown--;
         });
       } else {
         timer.cancel();
-        showSnackbar(message: "Your stream has been started", isError: false);
-        Future.delayed(const Duration(seconds: 1), () {
-          Navigator.pushReplacementNamed(
-            context,
-            AppRouteNames.streamerAudioLiveStreamScreen,
-            arguments: {"seats": selectedSeats},
-          );
-        });
+        try {
+          await context.read<LiveStreamProvider>().startStream(
+                title: "Audio Stream",
+                type: StreamType.audio,
+              );
+          if (mounted) {
+            showSnackbar(
+              message: "Your stream has been started",
+              isError: false,
+            );
+            Future.delayed(const Duration(seconds: 1), () {
+              Navigator.pushReplacementNamed(
+                context,
+                AppRouteNames.streamerAudioLiveStreamScreen,
+                arguments: {"seats": selectedSeats},
+              );
+            });
+          }
+        } catch (e) {
+          showSnackbar(message: "Error starting stream: $e", isError: true);
+          if (mounted) Navigator.pop(context);
+        }
       }
     });
   }

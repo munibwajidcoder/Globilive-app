@@ -10,6 +10,7 @@ import 'package:globilive/features/go_live/models/stream_type_model.dart';
 import 'package:globilive/features/multi_guest_stream/view/select_seats_multi_guest_stream_screen.dart';
 import 'package:globilive/features/short_video/view/post_create_live_screen.dart';
 import 'package:globilive/features/single_live_stream/view/streamer/streamer_single_live_stream_screen.dart';
+import 'package:globilive/features/pk_battle_stream/view/streamer/streamer_pk_match_screen.dart';
 import 'package:globilive/firebase_services/providers/user_manager.dart';
 import 'package:globilive/widgets/custom_snackbar.dart';
 import 'package:lucide_icons/lucide_icons.dart';
@@ -154,41 +155,35 @@ class _ChooseStreamTypeScreenState extends State<ChooseStreamTypeScreen> {
   int selectedIndex = -1;
 
   List<StreamTypeOption> getOptions(bool isHost) {
-    if (isHost) {
-      return [
-        StreamTypeOption(title: "Audio Stream", icon: LucideIcons.mic),
-        StreamTypeOption(title: "Go Live", icon: LucideIcons.video),
-        StreamTypeOption(title: "Multi Broadcasting", icon: LucideIcons.users),
-        StreamTypeOption(title: "Create Videos", icon: LucideIcons.video),
-      ];
-    } else {
-      return [
-        StreamTypeOption(title: "Create Videos", icon: LucideIcons.video),
-      ];
-    }
+    return [
+      StreamTypeOption(title: "Go Live", icon: LucideIcons.video),
+      StreamTypeOption(title: "Audio Stream", icon: LucideIcons.mic),
+      StreamTypeOption(title: "Multi Broadcasting", icon: LucideIcons.users),
+      StreamTypeOption(title: "PK Battle", icon: LucideIcons.swords),
+      StreamTypeOption(title: "Create Videos", icon: LucideIcons.video),
+    ];
   }
 
   void _navigateToScreen(int index, bool isHost) {
     Widget screen;
-    if (isHost) {
-      switch (index) {
-        case 0:
-          screen = const SelectSeatsAudioStreamScreen();
-          break;
-        case 1:
-          screen = const StreamerSingleLiveStreamWrapper();
-          break;
-        case 2:
-          screen = SelectSeatsMultiGuestStreamScreen();
-          break;
-        case 3:
-          screen = PostCreateLiveScreen();
-          break;
-        default:
-          return;
-      }
-    } else {
-      screen = PostCreateLiveScreen();
+    switch (index) {
+      case 0:
+        screen = const StreamerSingleLiveStreamWrapper();
+        break;
+      case 1:
+        screen = const SelectSeatsAudioStreamScreen();
+        break;
+      case 2:
+        screen = SelectSeatsMultiGuestStreamScreen();
+        break;
+      case 3:
+        screen = const StreamerPkMatchWrapper();
+        break;
+      case 4:
+        screen = PostCreateLiveScreen();
+        break;
+      default:
+        return;
     }
 
     Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
@@ -258,6 +253,7 @@ class _ChooseStreamTypeScreenState extends State<ChooseStreamTypeScreen> {
                     final isSelected = index == selectedIndex;
 
                     return GestureDetector(
+                      behavior: HitTestBehavior.opaque,
                       onTap: () {
                         setState(() => selectedIndex = index);
                       },

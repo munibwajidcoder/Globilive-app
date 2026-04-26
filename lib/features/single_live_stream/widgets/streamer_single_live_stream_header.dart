@@ -3,6 +3,10 @@ import 'package:globilive/core/constants/app_colors.dart';
 import 'package:globilive/core/constants/app_images.dart';
 import 'package:globilive/core/constants/constants.dart';
 import 'package:globilive/routes/app_routes_names.dart';
+import 'package:globilive/firebase_services/providers/user_manager.dart';
+import 'package:globilive/firebase_services/providers/live_stream_provider.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:provider/provider.dart';
 import 'live_goal_bottomsheet.dart';
 import 'package:globilive/features/single_live_stream/view/streamer/stream_stats_screen.dart';
 
@@ -12,6 +16,9 @@ class StreamerSIngleLiveStreamHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final user = UserManager().currentUser;
+    final streamId = context.select<LiveStreamProvider, String?>((p) => p.currentStreamId);
+
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 10),
       child: Column(
@@ -37,31 +44,72 @@ class StreamerSIngleLiveStreamHeader extends StatelessWidget {
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
                               Text(
-                                'Jeannette King',
-                                style: textTheme(context).labelSmall?.copyWith(
+                                user?.name ?? 'Streamer',
+                                style: Theme.of(context).textTheme.labelSmall?.copyWith(
                                   letterSpacing: 0,
-                                  color: colorScheme(context).onPrimary,
+                                  color: Theme.of(context).colorScheme.onPrimary,
                                   fontSize: 10,
                                 ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                               ),
                               Row(
                                 crossAxisAlignment: CrossAxisAlignment.center,
                                 children: [
-                                  Icon(
-                                    Icons.person,
-                                    size: 9,
-                                    color: colorScheme(context).onPrimary,
-                                  ),
-                                  const SizedBox(width: 2),
-                                  Text(
-                                    '139',
-                                    style: textTheme(context).labelSmall
-                                        ?.copyWith(
-                                          color: colorScheme(context).onPrimary,
-                                          letterSpacing: 0,
-                                          fontSize: 9,
+                                  streamId == null
+                                      ? Text(
+                                          '0',
+                                          style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                                            color: Theme.of(context).colorScheme.onPrimary,
+                                            letterSpacing: 0,
+                                            fontSize: 9,
+                                          ),
+                                        )
+                                      : StreamBuilder<DocumentSnapshot>(
+                                          stream: FirebaseFirestore.instance
+                                              .collection('globiliveActiveStreams')
+                                              .doc(streamId)
+                                              .snapshots(),
+                                          builder: (context, snapshot) {
+                                            final data = snapshot.data?.data() as Map<String, dynamic>?;
+                                            final viewers = data?['viewers'] ?? 0;
+                                            final likes = data?['likes'] ?? 0;
+                                            
+                                            return Row(
+                                              children: [
+                                                Icon(
+                                                  Icons.person,
+                                                  size: 9,
+                                                  color: Theme.of(context).colorScheme.onPrimary,
+                                                ),
+                                                const SizedBox(width: 2),
+                                                Text(
+                                                  '$viewers',
+                                                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                                                    color: Theme.of(context).colorScheme.onPrimary,
+                                                    letterSpacing: 0,
+                                                    fontSize: 9,
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 6),
+                                                Icon(
+                                                  Icons.favorite,
+                                                  size: 9,
+                                                  color: Colors.red,
+                                                ),
+                                                const SizedBox(width: 2),
+                                                Text(
+                                                  '$likes',
+                                                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                                                    color: Theme.of(context).colorScheme.onPrimary,
+                                                    letterSpacing: 0,
+                                                    fontSize: 9,
+                                                  ),
+                                                ),
+                                              ],
+                                            );
+                                          },
                                         ),
-                                  ),
                                 ],
                               ),
                             ],
@@ -83,14 +131,17 @@ class StreamerSIngleLiveStreamHeader extends StatelessWidget {
                       padding: const EdgeInsets.all(2),
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(100),
-                        child: Image.network(AppImages.allPopularScreen),
+                        child: user?.profilePicture != null && user!.profilePicture!.isNotEmpty
+                            ? Image.network(user.profilePicture!, fit: BoxFit.cover)
+                            : Image.asset(AppImages.allPopularScreen, fit: BoxFit.cover),
                       ),
                     ),
                   ),
                 ],
               ),
               const Spacer(),
-              InkWell(
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
                 onTap: () {
                   scaffoldKey.currentState?.openEndDrawer();
                 },
@@ -107,7 +158,8 @@ class StreamerSIngleLiveStreamHeader extends StatelessWidget {
                 ),
               ),
               SizedBox(width: 10),
-              InkWell(
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
                 onTap: () {
                   showDialog(
                     context: context,
@@ -137,12 +189,15 @@ class StreamerSIngleLiveStreamHeader extends StatelessWidget {
                           ),
                         ),
                         TextButton(
-                          onPressed: () {
-                            Navigator.pushReplacementNamed(
-                              context,
-                              AppRouteNames.bottomNavScreen,
-                              arguments: 2,
-                            );
+                          onPressed: () async {
+                            await context.read<LiveStreamProvider>().endMyStream();
+                            if (context.mounted) {
+                              Navigator.pushReplacementNamed(
+                                context,
+                                AppRouteNames.bottomNavScreen,
+                                arguments: 0,
+                              );
+                            }
                           },
                           child: const Text(
                             "Yes",
@@ -183,7 +238,8 @@ class StreamerSIngleLiveStreamHeader extends StatelessWidget {
               ),
               child: Material(
                 color: Colors.transparent,
-                child: InkWell(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
                   onTap: () {
                     showModalBottomSheet(
                       context: context,
@@ -192,7 +248,6 @@ class StreamerSIngleLiveStreamHeader extends StatelessWidget {
                       builder: (_) => const LiveGoalBottomSheet(),
                     );
                   },
-                  borderRadius: BorderRadius.circular(8),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 12,
@@ -230,7 +285,8 @@ class StreamerSIngleLiveStreamHeader extends StatelessWidget {
               ),
               child: Material(
                 color: Colors.transparent,
-                child: InkWell(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
                   onTap: () {
                     Navigator.push(
                       context,
@@ -239,7 +295,6 @@ class StreamerSIngleLiveStreamHeader extends StatelessWidget {
                       ),
                     );
                   },
-                  borderRadius: BorderRadius.circular(8),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 8,

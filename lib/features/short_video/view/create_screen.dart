@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
+import 'package:globilive/routes/app_routes_names.dart';
 import 'package:globilive/widgets/custom_snackbar.dart';
 import 'package:google_fonts/google_fonts.dart';
 
@@ -137,7 +138,12 @@ class _CreateScreenBodyState extends State<CreateScreenBody> {
                 children: [
                   Expanded(
                     child: ElevatedButton(
-                      onPressed: () {},
+                      onPressed: () {
+                        Navigator.pushNamed(
+                          context,
+                          AppRouteNames.cameraPreviewScreen,
+                        );
+                      },
                       style: ElevatedButton.styleFrom(
                         backgroundColor: Colors.white,
                         foregroundColor: Colors.black,

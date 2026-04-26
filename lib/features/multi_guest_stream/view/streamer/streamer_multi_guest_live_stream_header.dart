@@ -6,19 +6,25 @@ import 'package:globilive/routes/app_routes_names.dart';
 import 'package:globilive/widgets/custom_snackbar.dart';
 import 'package:globilive/features/single_live_stream/widgets/live_goal_bottomsheet.dart';
 import 'package:globilive/features/single_live_stream/view/streamer/stream_stats_screen.dart';
+import 'package:globilive/features/audio_live_stream/widgets/stream_mode_switcher_sheet.dart';
+import 'package:globilive/features/multi_guest_stream/widgets/streamer_multi_seat_grid_widget.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:provider/provider.dart';
+import 'package:globilive/firebase_services/providers/user_manager.dart';
+import 'package:globilive/firebase_services/providers/live_stream_provider.dart';
 
 class StreamerMultiGuestLiveStreamHeader extends StatefulWidget {
   final GlobalKey<ScaffoldState> scaffoldKey;
   final int selectedSeats;
-  final GlobalKey seatGridKey;
-  final bool isHost; // <-- Add this line
+  final GlobalKey<SeatGridState> seatGridKey; // typed — no dynamic cast needed
+  final bool isHost;
 
   const StreamerMultiGuestLiveStreamHeader({
     super.key,
     required this.scaffoldKey,
     required this.selectedSeats,
     required this.seatGridKey,
-    required this.isHost, // <-- Add this line
+    required this.isHost,
   });
 
   @override
@@ -28,10 +34,13 @@ class StreamerMultiGuestLiveStreamHeader extends StatefulWidget {
 
 class _StreamerMultiGuestLiveStreamHeaderState
     extends State<StreamerMultiGuestLiveStreamHeader> {
-  bool isMuted = false;
+  // No local mute bool — read directly from SeatGridState to avoid desync
+  SeatGridState? get _grid => widget.seatGridKey.currentState;
 
   @override
   Widget build(BuildContext context) {
+    final user = UserManager().currentUser;
+    final streamId = context.watch<LiveStreamProvider>().currentStreamId;
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(8),
@@ -59,7 +68,9 @@ class _StreamerMultiGuestLiveStreamHeaderState
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
                               Text(
-                                'Jeannette King',
+                                user?.name ?? 'Streamer',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                                 style: textTheme(context).labelSmall?.copyWith(
                                   letterSpacing: 0,
                                   color: colorScheme(context).onPrimary,
@@ -75,15 +86,34 @@ class _StreamerMultiGuestLiveStreamHeaderState
                                     color: colorScheme(context).onPrimary,
                                   ),
                                   const SizedBox(width: 2),
-                                  Text(
-                                    '139',
-                                    style: textTheme(context).labelSmall
-                                        ?.copyWith(
-                                          color: colorScheme(context).onPrimary,
-                                          letterSpacing: 0,
-                                          fontSize: 9,
+                                  streamId == null
+                                      ? Text(
+                                          '0',
+                                          style: textTheme(context).labelSmall?.copyWith(
+                                            color: colorScheme(context).onPrimary,
+                                            letterSpacing: 0,
+                                            fontSize: 9,
+                                          ),
+                                        )
+                                      : StreamBuilder<DocumentSnapshot>(
+                                          stream: FirebaseFirestore.instance
+                                              .collection('globiliveActiveStreams')
+                                              .doc(streamId)
+                                              .snapshots(),
+                                          builder: (context, snapshot) {
+                                            final viewers = snapshot.data?.data() != null
+                                                ? (snapshot.data!.data() as Map<String, dynamic>)['viewers'] ?? 0
+                                                : 0;
+                                            return Text(
+                                              '$viewers',
+                                              style: textTheme(context).labelSmall?.copyWith(
+                                                color: colorScheme(context).onPrimary,
+                                                letterSpacing: 0,
+                                                fontSize: 9,
+                                              ),
+                                            );
+                                          },
                                         ),
-                                  ),
                                 ],
                               ),
                             ],
@@ -105,16 +135,20 @@ class _StreamerMultiGuestLiveStreamHeaderState
                       padding: const EdgeInsets.all(2),
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(100),
-                        child: const Image(
-                          image: AssetImage(AppImages.addTask),
-                        ),
+                        child: user?.profilePicture != null && user!.profilePicture!.isNotEmpty
+                            ? Image.network(user.profilePicture!, fit: BoxFit.cover)
+                            : const Image(
+                                image: AssetImage(AppImages.addTask),
+                                fit: BoxFit.cover,
+                              ),
                       ),
                     ),
                   ),
                 ],
               ),
               const Spacer(),
-              InkWell(
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
                 onTap: () {
                   showModalBottomSheet(
                     context: context,
@@ -125,172 +159,131 @@ class _StreamerMultiGuestLiveStreamHeaderState
                     ),
                     backgroundColor: Theme.of(context).colorScheme.surface,
                     builder: (ctx) {
-                      final seatGridState =
-                          widget.seatGridKey.currentState as dynamic;
+                      final grid = widget.seatGridKey.currentState;
 
-                      return Padding(
-                        padding: const EdgeInsets.symmetric(
-                          vertical: 18,
-                          horizontal: 18,
-                        ),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Center(
-                              child: Container(
-                                width: 38,
-                                height: 4,
-                                margin: const EdgeInsets.only(bottom: 12),
-                                decoration: BoxDecoration(
-                                  color: Colors.grey[300],
-                                  borderRadius: BorderRadius.circular(2),
-                                ),
-                              ),
+                      return StatefulBuilder(
+                        builder: (ctx, setSheetState) {
+                          return Padding(
+                            padding: const EdgeInsets.symmetric(
+                              vertical: 18,
+                              horizontal: 18,
                             ),
-                            Text(
-                              "Actions",
-                              textAlign: TextAlign.center,
-                              style: Theme.of(context).textTheme.titleMedium
-                                  ?.copyWith(
-                                    fontWeight: FontWeight.bold,
-                                    color: Theme.of(
-                                      context,
-                                    ).colorScheme.primary,
-                                  ),
-                            ),
-                            const SizedBox(height: 10),
-                            Divider(thickness: 1, color: Colors.grey[300]),
-                            const SizedBox(height: 8),
-                            Column(
+                            child: Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                ListTile(
-                                  leading: CircleAvatar(
-                                    backgroundColor: Colors.red.withOpacity(
-                                      0.12,
-                                    ),
-                                    child: Icon(
-                                      isMuted ? Icons.mic : Icons.mic_off,
-                                      color: Colors.red,
+                                Center(
+                                  child: Container(
+                                    width: 38,
+                                    height: 4,
+                                    margin: const EdgeInsets.only(bottom: 12),
+                                    decoration: BoxDecoration(
+                                      color: Colors.grey[300],
+                                      borderRadius: BorderRadius.circular(2),
                                     ),
                                   ),
-                                  title: Text(isMuted ? 'Unmute' : 'Mute'),
-                                  onTap: () {
-                                    Navigator.pop(ctx);
-                                    setState(() {
-                                      isMuted = !isMuted;
-                                    });
-                                    if (isMuted) {
-                                      seatGridState?.muteHost();
-                                    } else {
-                                      seatGridState?.unmuteHost();
-                                    }
-                                  },
                                 ),
-                                ListTile(
-                                  leading: CircleAvatar(
-                                    backgroundColor: Colors.red.withOpacity(
-                                      0.12,
-                                    ),
-                                    child: Icon(
-                                      seatGridState != null &&
-                                              seatGridState.hostCameraOn
-                                          ? Icons.videocam_off
-                                          : Icons.videocam,
-                                      color: Colors.red,
-                                    ),
-                                  ),
-                                  title: Text(
-                                    seatGridState != null &&
-                                            seatGridState.hostCameraOn
-                                        ? 'Turn Off Camera'
-                                        : 'Turn On Camera',
-                                  ),
-                                  onTap: () {
-                                    Navigator.pop(ctx);
-                                    if (seatGridState != null) {
-                                      if (seatGridState.hostCameraOn) {
-                                        seatGridState.turnOffHostCamera();
-                                      } else {
-                                        seatGridState.turnOnHostCamera();
-                                      }
-                                    }
-                                  },
+                                Text(
+                                  'Actions',
+                                  textAlign: TextAlign.center,
+                                  style: Theme.of(context).textTheme.titleMedium
+                                      ?.copyWith(
+                                        fontWeight: FontWeight.bold,
+                                        color: Theme.of(context).colorScheme.primary,
+                                      ),
                                 ),
-                                if (widget.isHost) // <-- Only show for host
-                                  ListTile(
-                                    leading: CircleAvatar(
-                                      backgroundColor: Colors.blue.withOpacity(
-                                        0.12,
-                                      ),
-                                      child: Icon(
-                                        Icons.switch_video,
-                                        color: Colors.blue,
-                                      ),
-                                    ),
-                                    title: const Text('Switch Stream'),
-                                    onTap: () {
-                                      Navigator.pop(ctx);
-                                      showDialog(
-                                        context: context,
-                                        builder: (ctx) => AlertDialog(
-                                          shape: RoundedRectangleBorder(
-                                            borderRadius: BorderRadius.circular(
-                                              18,
-                                            ),
-                                          ),
-                                          title: const Text(
-                                            'Switch Stream',
-                                            style: TextStyle(
-                                              fontWeight: FontWeight.bold,
-                                            ),
-                                          ),
-                                          content: const Text(
-                                            'Are you sure you want to switch to Audio Live Stream?',
-                                          ),
-                                          actions: [
-                                            TextButton(
-                                              onPressed: () =>
-                                                  Navigator.pop(ctx),
-                                              child: const Text('Cancel'),
-                                            ),
-                                            TextButton(
-                                              onPressed: () {
-                                                Navigator.pop(ctx);
-                                                Navigator.pushReplacementNamed(
-                                                  context,
-                                                  AppRouteNames
-                                                      .streamerAudioLiveStreamScreen,
-                                                  arguments: {
-                                                    "seats":
-                                                        widget.selectedSeats,
-                                                  },
-                                                );
-                                                showSnackbar(
-                                                  message:
-                                                      "Your stream has been switched to audio live stream",
-                                                );
-                                              },
-                                              child: const Text(
-                                                'Yes',
-                                                style: TextStyle(
-                                                  fontWeight: FontWeight.w600,
-                                                ),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      );
-                                    },
-                                  ),
+                                const SizedBox(height: 10),
+                                Divider(thickness: 1, color: Colors.grey[300]),
                                 const SizedBox(height: 8),
+                                Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    // ── Mute / Unmute ─────────────────────────
+                                    ListTile(
+                                      leading: CircleAvatar(
+                                        backgroundColor:
+                                            Colors.red.withOpacity(0.12),
+                                        child: Icon(
+                                          grid?.hostMuted == true
+                                              ? Icons.mic
+                                              : Icons.mic_off,
+                                          color: Colors.red,
+                                        ),
+                                      ),
+                                      title: Text(
+                                        grid?.hostMuted == true
+                                            ? 'Unmute'
+                                            : 'Mute',
+                                      ),
+                                      onTap: () {
+                                        Navigator.pop(ctx);
+                                        if (grid?.hostMuted == true) {
+                                          grid!.unmuteHost();
+                                        } else {
+                                          grid?.muteHost();
+                                        }
+                                        setState(() {}); // refresh header
+                                      },
+                                    ),
+                                    // ── Camera On / Off ───────────────────────
+                                    ListTile(
+                                      leading: CircleAvatar(
+                                        backgroundColor:
+                                            Colors.red.withOpacity(0.12),
+                                        child: Icon(
+                                          grid?.hostCameraOn == true
+                                              ? Icons.videocam_off
+                                              : Icons.videocam,
+                                          color: Colors.red,
+                                        ),
+                                      ),
+                                      title: Text(
+                                        grid?.hostCameraOn == true
+                                            ? 'Turn Off Camera'
+                                            : 'Turn On Camera',
+                                      ),
+                                      onTap: () {
+                                        Navigator.pop(ctx);
+                                        if (grid?.hostCameraOn == true) {
+                                          grid!.turnOffHostCamera();
+                                        } else {
+                                          grid?.turnOnHostCamera();
+                                        }
+                                        setState(() {}); // refresh header
+                                      },
+                                    ),
+                                    // ── Switch Stream Mode ────────────────────
+                                    if (widget.isHost)
+                                      ListTile(
+                                        leading: CircleAvatar(
+                                          backgroundColor:
+                                              Colors.blue.withOpacity(0.12),
+                                          child: const Icon(
+                                            Icons.swap_horiz_rounded,
+                                            color: Colors.blue,
+                                          ),
+                                        ),
+                                        title: const Text('Switch Stream Mode'),
+                                        subtitle: const Text(
+                                            'Switch between Audio & Video formats'),
+                                        onTap: () {
+                                          Navigator.pop(ctx);
+                                          showStreamModeSwitcher(
+                                            context,
+                                            currentMode: StreamMode.multiGuest,
+                                            seatCount: widget.selectedSeats,
+                                          );
+                                        },
+                                      ),
+                                    const SizedBox(height: 8),
+                                  ],
+                                ),
                               ],
                             ),
-                          ],
-                        ),
+                          );
+                        },
                       );
-                    },
-                  );
+                    }, // closes builder: (ctx)
+                  ); // closes showModalBottomSheet(
                 },
                 child: CircleAvatar(
                   radius: 16,
@@ -305,7 +298,8 @@ class _StreamerMultiGuestLiveStreamHeaderState
                 ),
               ),
               const SizedBox(width: 10),
-              InkWell(
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
                 onTap: () {
                   widget.scaffoldKey.currentState?.openEndDrawer();
                 },
@@ -322,7 +316,8 @@ class _StreamerMultiGuestLiveStreamHeaderState
                 ),
               ),
               const SizedBox(width: 10),
-              InkWell(
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
                 onTap: () {
                   Navigator.pop(context);
                 },
@@ -352,7 +347,8 @@ class _StreamerMultiGuestLiveStreamHeaderState
               ),
               child: Material(
                 color: Colors.transparent,
-                child: InkWell(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
                   onTap: () {
                     showModalBottomSheet(
                       context: context,
@@ -361,7 +357,6 @@ class _StreamerMultiGuestLiveStreamHeaderState
                       builder: (_) => const LiveGoalBottomSheet(),
                     );
                   },
-                  borderRadius: BorderRadius.circular(8),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 12,
@@ -399,7 +394,8 @@ class _StreamerMultiGuestLiveStreamHeaderState
               ),
               child: Material(
                 color: Colors.transparent,
-                child: InkWell(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
                   onTap: () {
                     Navigator.push(
                       context,
@@ -408,7 +404,6 @@ class _StreamerMultiGuestLiveStreamHeaderState
                       ),
                     );
                   },
-                  borderRadius: BorderRadius.circular(8),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 8,

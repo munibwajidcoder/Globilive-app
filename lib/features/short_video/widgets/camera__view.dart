@@ -83,14 +83,22 @@ class _CameraViewState extends State<CameraView> {
         }
 
         return SizedBox.expand(
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              _SafeCameraPreview(controller: controller),
-              // Don't show grid while recording
-              if (!provider.isRecording && provider.gridType != GridType.off)
-                GridOverlay(type: provider.gridType),
-            ],
+          child: Container(
+            color: Colors.black,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Center(
+                  child: AspectRatio(
+                    aspectRatio: provider.aspectRatio,
+                    child: _SafeCameraPreview(controller: controller),
+                  ),
+                ),
+                // Don't show grid while recording
+                if (!provider.isRecording && provider.gridType != GridType.off)
+                  GridOverlay(type: provider.gridType),
+              ],
+            ),
           ),
         );
       },

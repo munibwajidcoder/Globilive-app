@@ -1,4 +1,5 @@
 import 'dart:ui' as ui;
+import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'package:globilive/core/theme/colorscheme.dart';
 import 'package:globilive/features/audio_live_stream/model/seat_user_model.dart';
@@ -36,11 +37,78 @@ class SeatGrid extends StatefulWidget {
   State<SeatGrid> createState() => AudioSeatGridState();
 }
 
-class AudioSeatGridState extends State<SeatGrid> {
+class AudioSeatGridState extends State<SeatGrid> with WidgetsBindingObserver {
   final Map<int, SeatUser> invitedUsers = {};
   final Set<int> _muted = <int>{};
   bool hostMuted = false;
   bool hostCameraOn = false;
+
+  CameraController? _cameraController;
+  bool _isCameraInitialized = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _cameraController?.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive) {
+      _cameraController?.dispose();
+    } else if (state == AppLifecycleState.resumed && hostCameraOn) {
+      _initCamera();
+    }
+  }
+
+  Future<void> _initCamera() async {
+    try {
+      final cameras = await availableCameras();
+      if (cameras.isEmpty) {
+        showSnackbar(message: 'No camera found on this device', isError: true);
+        return;
+      }
+      final camera = cameras.firstWhere(
+        (c) => c.lensDirection == CameraLensDirection.front,
+        orElse: () => cameras.first,
+      );
+      final controller = CameraController(
+        camera,
+        ResolutionPreset.high,
+        enableAudio: false,
+      );
+      await controller.initialize();
+      if (!mounted) return;
+      setState(() {
+        _cameraController = controller;
+        _isCameraInitialized = true;
+      });
+    } catch (e) {
+      debugPrint('Camera init error: $e');
+      if (mounted) {
+        showSnackbar(message: 'Could not open camera', isError: true);
+        setState(() {
+          hostCameraOn = false;
+          _isCameraInitialized = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _disposeCamera() async {
+    await _cameraController?.dispose();
+    _cameraController = null;
+    if (mounted) {
+      setState(() => _isCameraInitialized = false);
+    }
+  }
 
   Widget _withCellBorder(ThemeData theme, Widget child) {
     return Container(
@@ -56,15 +124,18 @@ class AudioSeatGridState extends State<SeatGrid> {
       showSnackbar(message: "Only the host can invite users", isError: true);
       return;
     }
+    // Collect UIDs of already-seated guests so they are hidden from the list
+    final excludeUids = invitedUsers.values.map((u) => u.id).toSet();
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       builder: (_) {
         return UserSelectionBottomSheet(
+          excludeUids: excludeUids,
           onUserSelected: (user) {
             setState(() {
               invitedUsers[index] = SeatUser(
-                id: '',
+                id: user.uid,
                 name: user.name,
                 image: user.image,
                 caption: user.bio,
@@ -133,12 +204,13 @@ class AudioSeatGridState extends State<SeatGrid> {
 
   void turnOffHostCamera() {
     setState(() => hostCameraOn = false);
+    _disposeCamera();
     showSnackbar(message: 'Camera turned off');
   }
 
   void turnOnHostCamera() {
     setState(() => hostCameraOn = true);
-    showSnackbar(message: 'Camera turned on');
+    _initCamera();
   }
 
   @override
@@ -276,7 +348,6 @@ class AudioSeatGridState extends State<SeatGrid> {
       builder: (context, constraints) {
         final halfW = constraints.maxWidth / 2.0;
         final fullH = constraints.maxHeight;
-
         const cols = 2;
         final rows = (smallIndices.length / cols).ceil();
         final cellAspect = (halfW / cols) / (fullH / rows);
@@ -294,7 +365,6 @@ class AudioSeatGridState extends State<SeatGrid> {
                 isLarge: true,
               ),
             ),
-
             SizedBox(
               width: halfW,
               height: fullH,
@@ -385,7 +455,6 @@ class AudioSeatGridState extends State<SeatGrid> {
                       isLarge: true,
                     ),
                   ),
-
                   SizedBox(
                     width: halfW,
                     height: halfH,
@@ -403,7 +472,6 @@ class AudioSeatGridState extends State<SeatGrid> {
                     height: halfH,
                     child: buildQuadrantGrid(g2),
                   ),
-
                   SizedBox(
                     width: halfW,
                     height: halfH,
@@ -425,12 +493,10 @@ class AudioSeatGridState extends State<SeatGrid> {
     double? screenHeight,
     bool isLarge = false,
   }) {
+    // ── HOST SEAT (index 0) ────────────────────────────────────────────────
     if (index == 0) {
       final minSide = screenWidth ?? screenHeight ?? 80;
-      final avatarRadius = (minSide * (isLarge ? 0.28 : 0.23)).clamp(
-        18.0,
-        64.0,
-      );
+      final avatarRadius = (minSide * (isLarge ? 0.28 : 0.23)).clamp(18.0, 64.0);
 
       return _withCellBorder(
         theme,
@@ -439,55 +505,67 @@ class AudioSeatGridState extends State<SeatGrid> {
             return Stack(
               fit: StackFit.expand,
               children: [
-                hostCameraOn
-                    // Camera ON: show image only
-                    ? Image.network(
-                        widget.hostImage,
-                        fit: BoxFit.cover,
-                        alignment: Alignment.center,
-                        errorBuilder: (_, __, ___) => Container(
-                          color: theme.colorScheme.surfaceVariant.withOpacity(
-                            0.35,
-                          ),
-                        ),
-                      )
-                    // Camera OFF: show blurred image as background, circle avatar in center
-                    : Stack(
-                        fit: StackFit.expand,
+                // Background layer
+                if (hostCameraOn && _isCameraInitialized && _cameraController != null)
+                  // ✅ Real live camera preview
+                  SizedBox.expand(
+                    child: FittedBox(
+                      fit: BoxFit.cover,
+                      child: SizedBox(
+                        width: _cameraController!.value.previewSize?.height ?? 1,
+                        height: _cameraController!.value.previewSize?.width ?? 1,
+                        child: CameraPreview(_cameraController!),
+                      ),
+                    ),
+                  )
+                else if (hostCameraOn && !_isCameraInitialized)
+                  // ⏳ Camera requested but still initializing
+                  Container(
+                    color: Colors.black87,
+                    child: const Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          Positioned.fill(
-                            child: ImageFiltered(
-                              imageFilter: ui.ImageFilter.blur(
-                                sigmaX: 14,
-                                sigmaY: 14,
-                              ),
-                              child: Image.network(
-                                widget.hostImage,
-                                fit: BoxFit.cover,
-                                alignment: Alignment.center,
-                                errorBuilder: (_, __, ___) => Container(
-                                  color: theme.colorScheme.surfaceVariant
-                                      .withOpacity(0.35),
-                                ),
-                              ),
-                            ),
-                          ),
-                          Center(
-                            child: CircleAvatar(
-                              radius: avatarRadius,
-                              backgroundImage: NetworkImage(widget.hostImage),
-                            ),
-                          ),
+                          CircularProgressIndicator(color: Colors.white),
+                          SizedBox(height: 8),
+                          Text('Starting camera…', style: TextStyle(color: Colors.white70, fontSize: 12)),
                         ],
                       ),
+                    ),
+                  )
+                else
+                  // 📷 Camera OFF: blurred profile + avatar
+                  Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      Positioned.fill(
+                        child: ImageFiltered(
+                          imageFilter: ui.ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+                          child: Image.network(
+                            widget.hostImage,
+                            fit: BoxFit.cover,
+                            alignment: Alignment.center,
+                            errorBuilder: (_, __, ___) => Container(
+                              color: theme.colorScheme.surfaceVariant.withOpacity(0.35),
+                            ),
+                          ),
+                        ),
+                      ),
+                      Center(
+                        child: CircleAvatar(
+                          radius: avatarRadius,
+                          backgroundImage: NetworkImage(widget.hostImage),
+                        ),
+                      ),
+                    ],
+                  ),
+
+                // HOST badge
                 Positioned(
                   top: 8,
                   left: 8,
                   child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                     decoration: BoxDecoration(
                       color: Colors.black.withOpacity(0.55),
                       borderRadius: BorderRadius.circular(12),
@@ -502,6 +580,8 @@ class AudioSeatGridState extends State<SeatGrid> {
                     ),
                   ),
                 ),
+
+                // Muted indicator
                 if (hostMuted)
                   Positioned(
                     top: 8,
@@ -512,11 +592,7 @@ class AudioSeatGridState extends State<SeatGrid> {
                         color: Colors.black.withOpacity(0.55),
                         shape: BoxShape.circle,
                       ),
-                      child: const Icon(
-                        Icons.mic_off,
-                        size: 18,
-                        color: Colors.white,
-                      ),
+                      child: const Icon(Icons.mic_off, size: 18, color: Colors.white),
                     ),
                   ),
               ],
@@ -526,6 +602,7 @@ class AudioSeatGridState extends State<SeatGrid> {
       );
     }
 
+    // ── INVITED GUEST SEAT ─────────────────────────────────────────────────
     if (invitedUsers.containsKey(index)) {
       final isMuted = _muted.contains(index);
       return _withCellBorder(
@@ -544,6 +621,7 @@ class AudioSeatGridState extends State<SeatGrid> {
       );
     }
 
+    // ── EMPTY SEAT ─────────────────────────────────────────────────────────
     return _withCellBorder(
       theme,
       InkWell(

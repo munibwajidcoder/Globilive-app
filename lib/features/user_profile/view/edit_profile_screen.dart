@@ -45,7 +45,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     provider.educationEntries = List.from(user.education ?? []);
     provider.careerEntries = List.from(user.career ?? []);
     provider.socialLinks = List.from(user.socialLinks ?? []);
-    provider.gender = user.gender ?? '';
+    final g = user.gender;
+    provider.gender = (g == 'Male' || g == 'Female' || g == 'Other') ? g : null;
     provider.coverImageUrl = user.coverPicture ?? '';
     provider.profileImageUrl = user.profilePicture ?? '';
   }

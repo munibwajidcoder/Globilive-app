@@ -1,22 +1,9 @@
-import 'package:flutter/material.dart';
-import '../model/reels_modal.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:globilive/features/short_video/viewmodel/short_video_base_provider.dart';
 
-class StemProvider extends ChangeNotifier {
-  List<ReelModal> _reels = [];
-  int _currentIndex = 0;
-
-  List<ReelModal> get reels => _reels;
-  int get currentIndex => _currentIndex;
-
-  void loadReels(List<ReelModal> reels) {
-    // Use copies so this provider doesn't share mutable ReelModal instances
-    // with other providers/screens.
-    _reels = reels.map((r) => r.copy()).toList();
-    notifyListeners();
-  }
-
-  void onVideoChanged(int index) {
-    _currentIndex = index;
-    notifyListeners();
-  }
+class StemProvider extends ShortVideoBaseProvider {
+  @override
+  Query get baseQuery => FirebaseFirestore.instance
+      .collection(collectionPath)
+      .orderBy('createdAt', descending: true);
 }

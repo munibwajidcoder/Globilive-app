@@ -24,7 +24,7 @@ class _SplashScreenState extends State<SplashScreen>
     super.initState();
     _controller = AnimationController(
       vsync: this,
-      duration: Duration(seconds: 4),
+      duration: const Duration(milliseconds: 800),
     );
     _logoAnimation = Tween<Offset>(
       begin: Offset(1.5, 0),
@@ -41,8 +41,10 @@ class _SplashScreenState extends State<SplashScreen>
       ),
     );
     _controller.forward();
-    Future.delayed(const Duration(seconds: 5), () {
-      context.read<AuthProvider>().loadUserOnStart(context);
+    Future.delayed(const Duration(milliseconds: 800), () {
+      if (mounted) {
+        context.read<AuthProvider>().loadUserOnStart(context);
+      }
     });
   }
 

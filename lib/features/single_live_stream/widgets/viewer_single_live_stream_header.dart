@@ -1,12 +1,19 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:globilive/core/constants/app_colors.dart';
 import 'package:globilive/core/constants/app_images.dart';
 import 'package:globilive/core/constants/constants.dart';
+import 'package:globilive/features/explore/models/stream_model.dart';
 
 class ViewerSIngleLiveStreamHeader extends StatelessWidget {
   final GlobalKey<ScaffoldState> scaffoldKey;
+  final StreamModel stream;
 
-  const ViewerSIngleLiveStreamHeader({super.key, required this.scaffoldKey});
+  const ViewerSIngleLiveStreamHeader({
+    super.key,
+    required this.scaffoldKey,
+    required this.stream,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -22,8 +29,7 @@ class ViewerSIngleLiveStreamHeader extends StatelessWidget {
                   children: [
                     Container(
                       height: 36,
-                      width: 135,
-
+                      width: 145,
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(18),
                         color: AppColors.surfaceGrey.withOpacity(0.2),
@@ -33,42 +39,69 @@ class ViewerSIngleLiveStreamHeader extends StatelessWidget {
                           mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                           children: [
                             const SizedBox(width: 40),
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Text(
-                                  'Jeannette King',
-                                  style: textTheme(context).labelSmall
-                                      ?.copyWith(
-                                        letterSpacing: 0,
-                                        color: colorScheme(context).onPrimary,
-                                        fontSize: 10,
-                                      ),
-                                ),
-                                Row(
-                                  crossAxisAlignment: CrossAxisAlignment.center,
-                                  children: [
-                                    Icon(
-                                      Icons.person,
-                                      size: 9,
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Text(
+                                    stream.hostName,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: textTheme(context).labelSmall?.copyWith(
+                                      letterSpacing: 0,
                                       color: colorScheme(context).onPrimary,
+                                      fontSize: 10,
                                     ),
-                                    const SizedBox(width: 2),
-                                    Text(
-                                      '139',
-                                      style: textTheme(context).labelSmall
-                                          ?.copyWith(
-                                            color: colorScheme(
-                                              context,
-                                            ).onPrimary,
-                                            letterSpacing: 0,
-                                            fontSize: 9,
+                                  ),
+                                  StreamBuilder<DocumentSnapshot>(
+                                    stream: FirebaseFirestore.instance
+                                        .collection('globiliveActiveStreams')
+                                        .doc(stream.id)
+                                        .snapshots(),
+                                    builder: (context, snapshot) {
+                                      final data = snapshot.data?.data() as Map<String, dynamic>?;
+                                      final viewers = data?['viewers'] ?? stream.viewers;
+                                      final likes = data?['likes'] ?? stream.likes;
+                                      
+                                      return Row(
+                                        crossAxisAlignment: CrossAxisAlignment.center,
+                                        children: [
+                                          Icon(
+                                            Icons.person,
+                                            size: 9,
+                                            color: colorScheme(context).onPrimary,
                                           ),
-                                    ),
-                                  ],
-                                ),
-                              ],
+                                          const SizedBox(width: 2),
+                                          Text(
+                                            '$viewers',
+                                            style: textTheme(context).labelSmall?.copyWith(
+                                              color: colorScheme(context).onPrimary,
+                                              letterSpacing: 0,
+                                              fontSize: 9,
+                                            ),
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Icon(
+                                            Icons.favorite,
+                                            size: 9,
+                                            color: Colors.red,
+                                          ),
+                                          const SizedBox(width: 2),
+                                          Text(
+                                            '$likes',
+                                            style: textTheme(context).labelSmall?.copyWith(
+                                              color: colorScheme(context).onPrimary,
+                                              letterSpacing: 0,
+                                              fontSize: 9,
+                                            ),
+                                          ),
+                                        ],
+                                      );
+                                    }
+                                  ),
+                                ],
+                              ),
                             ),
                             Icon(
                               Icons.add_circle,
@@ -87,7 +120,9 @@ class ViewerSIngleLiveStreamHeader extends StatelessWidget {
                         padding: const EdgeInsets.all(2),
                         child: ClipRRect(
                           borderRadius: BorderRadius.circular(100),
-                          child: Image.network(AppImages.allPopularScreen),
+                          child: stream.thumbnailUrl.isNotEmpty
+                              ? Image.network(stream.thumbnailUrl, fit: BoxFit.cover)
+                              : const Icon(Icons.person),
                         ),
                       ),
                     ),

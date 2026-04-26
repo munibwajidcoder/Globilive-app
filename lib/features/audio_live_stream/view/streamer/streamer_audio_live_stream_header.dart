@@ -7,6 +7,11 @@ import 'package:globilive/routes/app_routes_names.dart';
 import 'package:globilive/widgets/custom_snackbar.dart';
 import 'package:globilive/features/single_live_stream/widgets/live_goal_bottomsheet.dart';
 import 'package:globilive/features/single_live_stream/view/streamer/stream_stats_screen.dart';
+import 'package:globilive/features/audio_live_stream/widgets/stream_mode_switcher_sheet.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:provider/provider.dart';
+import 'package:globilive/firebase_services/providers/user_manager.dart';
+import 'package:globilive/firebase_services/providers/live_stream_provider.dart';
 
 class StreamerAudioLiveStreamHeader extends StatelessWidget {
   final GlobalKey<ScaffoldState> scaffoldKey;
@@ -24,6 +29,8 @@ class StreamerAudioLiveStreamHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final user = UserManager().currentUser;
+    final streamId = context.watch<LiveStreamProvider>().currentStreamId;
     final seatGridState = seatGridKey.currentState;
 
     return Container(
@@ -53,7 +60,9 @@ class StreamerAudioLiveStreamHeader extends StatelessWidget {
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
                               Text(
-                                'Jeannette King',
+                                user?.name ?? 'Streamer',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                                 style: textTheme(context).labelSmall?.copyWith(
                                   letterSpacing: 0,
                                   color: colorScheme(context).onPrimary,
@@ -69,15 +78,34 @@ class StreamerAudioLiveStreamHeader extends StatelessWidget {
                                     color: colorScheme(context).onPrimary,
                                   ),
                                   const SizedBox(width: 2),
-                                  Text(
-                                    '139',
-                                    style: textTheme(context).labelSmall
-                                        ?.copyWith(
-                                          color: colorScheme(context).onPrimary,
-                                          letterSpacing: 0,
-                                          fontSize: 9,
+                                  streamId == null
+                                      ? Text(
+                                          '0',
+                                          style: textTheme(context).labelSmall?.copyWith(
+                                            color: colorScheme(context).onPrimary,
+                                            letterSpacing: 0,
+                                            fontSize: 9,
+                                          ),
+                                        )
+                                      : StreamBuilder<DocumentSnapshot>(
+                                          stream: FirebaseFirestore.instance
+                                              .collection('globiliveActiveStreams')
+                                              .doc(streamId)
+                                              .snapshots(),
+                                          builder: (context, snapshot) {
+                                            final viewers = snapshot.data?.data() != null 
+                                                ? (snapshot.data!.data() as Map<String, dynamic>)['viewers'] ?? 0 
+                                                : 0;
+                                            return Text(
+                                              '$viewers',
+                                              style: textTheme(context).labelSmall?.copyWith(
+                                                color: colorScheme(context).onPrimary,
+                                                letterSpacing: 0,
+                                                fontSize: 9,
+                                              ),
+                                            );
+                                          },
                                         ),
-                                  ),
                                 ],
                               ),
                             ],
@@ -99,16 +127,20 @@ class StreamerAudioLiveStreamHeader extends StatelessWidget {
                       padding: const EdgeInsets.all(2),
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(100),
-                        child: const Image(
-                          image: AssetImage(AppImages.addTask),
-                        ),
+                        child: user?.profilePicture != null && user!.profilePicture!.isNotEmpty
+                            ? Image.network(user.profilePicture!, fit: BoxFit.cover)
+                            : const Image(
+                                image: AssetImage(AppImages.addTask),
+                                fit: BoxFit.cover,
+                              ),
                       ),
                     ),
                   ),
                 ],
               ),
               const Spacer(),
-              InkWell(
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
                 onTap: () {
                   showModalBottomSheet(
                     context: context,
@@ -216,65 +248,17 @@ class StreamerAudioLiveStreamHeader extends StatelessWidget {
                                 if (isHost)
                                   ListTile(
                                     leading: CircleAvatar(
-                                      backgroundColor: Colors.blue.withOpacity(
-                                        0.12,
-                                      ),
-                                      child: Icon(
-                                        Icons.switch_video,
-                                        color: Colors.blue,
-                                      ),
+                                      backgroundColor: Colors.blue.withOpacity(0.12),
+                                      child: const Icon(Icons.swap_horiz_rounded, color: Colors.blue),
                                     ),
-                                    title: const Text('Switch Stream'),
+                                    title: const Text('Switch Stream Mode'),
+                                    subtitle: const Text('Switch between Audio & Video formats'),
                                     onTap: () {
                                       Navigator.pop(ctx);
-                                      showDialog(
-                                        context: context,
-                                        builder: (ctx) => AlertDialog(
-                                          shape: RoundedRectangleBorder(
-                                            borderRadius: BorderRadius.circular(
-                                              18,
-                                            ),
-                                          ),
-                                          title: const Text(
-                                            'Switch Stream',
-                                            style: TextStyle(
-                                              fontWeight: FontWeight.bold,
-                                            ),
-                                          ),
-                                          content: const Text(
-                                            'Are you sure you want to switch to Multi Guest Stream?',
-                                          ),
-                                          actions: [
-                                            TextButton(
-                                              onPressed: () =>
-                                                  Navigator.pop(ctx),
-                                              child: const Text('Cancel'),
-                                            ),
-                                            TextButton(
-                                              onPressed: () {
-                                                Navigator.pop(ctx);
-                                                Navigator.pushReplacementNamed(
-                                                  context,
-                                                  AppRouteNames
-                                                      .streamerMultiGuestLiveStreamscreen,
-                                                  arguments: {
-                                                    "seats": seatCount,
-                                                  },
-                                                );
-                                                showSnackbar(
-                                                  message:
-                                                      "Your stream has been switched to multi guest stream",
-                                                );
-                                              },
-                                              child: const Text(
-                                                'Yes',
-                                                style: TextStyle(
-                                                  fontWeight: FontWeight.w600,
-                                                ),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
+                                      showStreamModeSwitcher(
+                                        context,
+                                        currentMode: StreamMode.audio,
+                                        seatCount: seatCount,
                                       );
                                     },
                                   ),
@@ -300,7 +284,8 @@ class StreamerAudioLiveStreamHeader extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 10),
-              InkWell(
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
                 onTap: () {
                   scaffoldKey.currentState?.openEndDrawer();
                 },
@@ -317,7 +302,8 @@ class StreamerAudioLiveStreamHeader extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 10),
-              InkWell(
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
                 onTap: () {
                   showDialog(
                     context: context,
@@ -387,7 +373,8 @@ class StreamerAudioLiveStreamHeader extends StatelessWidget {
               ),
               child: Material(
                 color: Colors.transparent,
-                child: InkWell(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
                   onTap: () {
                     showModalBottomSheet(
                       context: context,
@@ -396,7 +383,6 @@ class StreamerAudioLiveStreamHeader extends StatelessWidget {
                       builder: (_) => const LiveGoalBottomSheet(),
                     );
                   },
-                  borderRadius: BorderRadius.circular(8),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 12,
@@ -434,7 +420,8 @@ class StreamerAudioLiveStreamHeader extends StatelessWidget {
               ),
               child: Material(
                 color: Colors.transparent,
-                child: InkWell(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
                   onTap: () {
                     Navigator.push(
                       context,
@@ -443,7 +430,6 @@ class StreamerAudioLiveStreamHeader extends StatelessWidget {
                       ),
                     );
                   },
-                  borderRadius: BorderRadius.circular(8),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 8,

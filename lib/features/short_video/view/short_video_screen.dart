@@ -35,25 +35,10 @@ class ShortVideoScreenState extends State<ShortVideoScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      final stemProvider = Provider.of<StemProvider>(context, listen: false);
-      final exploreProvider = Provider.of<ExploreProvider>(
-        context,
-        listen: false,
-      );
-      final followingProvider = Provider.of<FollowingProvider>(
-        context,
-        listen: false,
-      );
-      // final forYouProvider = Provider.of<ShortsProvider>(
-      //   context,
-      //   listen: false,
-      // );
-      stemProvider.loadReels(mockReelsData);
-      exploreProvider.loadReels(mockReelsData);
-      followingProvider.loadReels(mockReelsData);
-      // forYouProvider.loadForYouShorts();
       Future.delayed(Duration(milliseconds: 500), () {
-        ShowCaseWidget.of(mycontext!).startShowCase([_pageViewKey]);
+        if (mycontext != null && mounted) {
+          ShowCaseWidget.of(mycontext!).startShowCase([_pageViewKey]);
+        }
       });
     });
   }

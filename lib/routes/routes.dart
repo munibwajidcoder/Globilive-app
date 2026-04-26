@@ -26,6 +26,7 @@ import 'package:globilive/features/auth/view/sign_up_screen.dart';
 import 'package:globilive/features/bottomnav/view/bottom_nav_screen.dart';
 import 'package:globilive/features/chat/view/chat_room_screen.dart';
 import 'package:globilive/features/chat/view/chats_screen.dart';
+import 'package:globilive/features/explore/models/stream_model.dart';
 import 'package:globilive/features/explore/view/explore_screen.dart';
 import 'package:globilive/features/onboarding/view/on_boarding_screen.dart';
 import 'package:globilive/features/onboarding/view/splash_screen.dart';
@@ -161,7 +162,7 @@ class AppRoutes {
 
       case AppRouteNames.bottomNavScreen:
         final args = settings.arguments;
-        final initialIndex = (args is int) ? args : 4;
+        final initialIndex = (args is int) ? args : 0;
         return SlidePageRoute(
           page: BottomNavigationScreen(initialIndex: initialIndex),
           settings: settings,
@@ -287,7 +288,7 @@ class AppRoutes {
 
       case AppRouteNames.viewerPkMatchesListScreen:
         return SlidePageRoute(
-          page: ViewerPkMatchesListScreen(matchups: matchups),
+          page: ViewerPkMatchesListScreen(matchups: <Matchup>[]),
           settings: settings,
         );
       case AppRouteNames.streamerPkMatchScreen:
@@ -296,10 +297,9 @@ class AppRoutes {
           settings: settings,
         );
       case AppRouteNames.viewerPkMatchScreen:
-        final args = settings.arguments as Map<String, dynamic>?;
-        final index = args?['index'] as int? ?? 0;
+        final stream = settings.arguments as StreamModel;
         return SlidePageRoute(
-          page: ViewerPkMatchScreen(index: index),
+          page: ViewerPkMatchScreen(stream: stream),
           settings: settings,
         );
 
@@ -358,8 +358,9 @@ class AppRoutes {
         );
 
       case AppRouteNames.viewerSingleLiveStreamScreen:
+        final stream = settings.arguments as StreamModel;
         return SlidePageRoute(
-          page: ViewerSIngleLiveStreamScreen(),
+          page: ViewerSIngleLiveStreamScreen(stream: stream),
           settings: settings,
         );
 

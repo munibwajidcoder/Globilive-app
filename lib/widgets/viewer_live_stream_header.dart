@@ -1,11 +1,18 @@
 import 'package:flutter/material.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:globilive/core/constants/app_colors.dart';
 import 'package:globilive/core/constants/app_images.dart';
 import 'package:globilive/core/constants/constants.dart';
+import 'package:globilive/features/explore/models/stream_model.dart';
 
 class ViewerLiveStreamHeaderwidget extends StatelessWidget {
   final GlobalKey<ScaffoldState> scaffoldKey;
-  const ViewerLiveStreamHeaderwidget({super.key, required this.scaffoldKey});
+  final StreamModel? stream;
+  const ViewerLiveStreamHeaderwidget({
+    super.key,
+    required this.scaffoldKey,
+    this.stream,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -36,7 +43,7 @@ class ViewerLiveStreamHeaderwidget extends StatelessWidget {
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
                               Text(
-                                'Jeannette King',
+                                stream?.hostName ?? 'Streamer',
                                 style: textTheme(context).labelSmall?.copyWith(
                                   letterSpacing: 0,
                                   color: colorScheme(context).onPrimary,
@@ -52,15 +59,37 @@ class ViewerLiveStreamHeaderwidget extends StatelessWidget {
                                     color: colorScheme(context).onPrimary,
                                   ),
                                   const SizedBox(width: 2),
-                                  Text(
-                                    '139',
-                                    style: textTheme(context).labelSmall
-                                        ?.copyWith(
-                                          color: colorScheme(context).onPrimary,
-                                          letterSpacing: 0,
-                                          fontSize: 9,
-                                        ),
-                                  ),
+                                  if (stream != null)
+                                    StreamBuilder<DocumentSnapshot>(
+                                      stream: FirebaseFirestore.instance
+                                          .collection('globiliveActiveStreams')
+                                          .doc(stream!.id)
+                                          .snapshots(),
+                                      builder: (context, snapshot) {
+                                        final data = snapshot.data?.data() as Map<String, dynamic>?;
+                                        final viewers = data?['viewers'] ?? 0;
+                                        final likes = data?['likes'] ?? 0;
+                                        return Text(
+                                          '$viewers  •  ❤️ $likes',
+                                          style: textTheme(context).labelSmall
+                                              ?.copyWith(
+                                                color: colorScheme(context).onPrimary,
+                                                letterSpacing: 0,
+                                                fontSize: 9,
+                                              ),
+                                        );
+                                      },
+                                    )
+                                  else
+                                    Text(
+                                      '0  •  ❤️ 0',
+                                      style: textTheme(context).labelSmall
+                                          ?.copyWith(
+                                            color: colorScheme(context).onPrimary,
+                                            letterSpacing: 0,
+                                            fontSize: 9,
+                                          ),
+                                    ),
                                 ],
                               ),
                             ],
@@ -82,9 +111,11 @@ class ViewerLiveStreamHeaderwidget extends StatelessWidget {
                       padding: const EdgeInsets.all(2),
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(100),
-                        child: const Image(
-                          image: AssetImage(AppImages.addTask),
-                        ),
+                        child: (stream?.thumbnailUrl ?? '').isNotEmpty
+                            ? Image.network(stream!.thumbnailUrl, fit: BoxFit.cover)
+                            : const Image(
+                                image: AssetImage(AppImages.addTask),
+                              ),
                       ),
                     ),
                   ),

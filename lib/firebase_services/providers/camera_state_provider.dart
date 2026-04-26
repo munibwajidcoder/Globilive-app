@@ -28,6 +28,7 @@ class CameraStateProvider extends ChangeNotifier {
   double _recordingSpeed = 1.0;
   int _timerSeconds = 0;
   bool _beautyModeEnabled = false;
+  double _aspectRatio = 9 / 16;
   ResolutionPreset _currentPreset = ResolutionPreset.low;
 
   // Lifecycle & concurrency guards
@@ -42,6 +43,7 @@ class CameraStateProvider extends ChangeNotifier {
   double get zoomLevel => _zoomLevel;
   int get timerSeconds => _timerSeconds;
   bool get beautyModeEnabled => _beautyModeEnabled;
+  double get aspectRatio => _aspectRatio;
   ResolutionPreset get currentPreset => _currentPreset;
   set currentPreset(ResolutionPreset preset) => _currentPreset = preset;
   bool get isCameraInitialized =>
@@ -172,11 +174,14 @@ class CameraStateProvider extends ChangeNotifier {
   }
 
   camera_package.FlashMode _convertToCameraFlashMode(FlashMode mode) {
+    // For video modes, FlashMode.on should act like Torch
+    final isVideo = _cameraMode != CameraMode.photo;
+
     switch (mode) {
       case FlashMode.off:
         return camera_package.FlashMode.off;
       case FlashMode.on:
-        return camera_package.FlashMode.always;
+        return isVideo ? camera_package.FlashMode.torch : camera_package.FlashMode.always;
       case FlashMode.auto:
         return camera_package.FlashMode.auto;
       case FlashMode.torch:
@@ -244,6 +249,14 @@ class CameraStateProvider extends ChangeNotifier {
     _safeNotify();
   }
 
+  void setAspectRatio(double ratio) {
+    if (_isDisposed) return;
+    if (_aspectRatio != ratio) {
+      _aspectRatio = ratio;
+      _safeNotify();
+    }
+  }
+
   Future<File> takePicture() async {
     if (_isDisposed) {
       throw Exception('Camera provider is disposed');
@@ -292,14 +305,13 @@ class CameraStateProvider extends ChangeNotifier {
       // Start the recording provider timer immediately
       recordingProvider.startRecording(
         onAutoStop: () async {
-          // Only stop camera here if recording is still active
           if (!_isRecording) return;
-
           try {
             final file = await _cameraService.stopVideoRecording();
+            final finalFile = await _processRecordedVideo(file);
             _isRecording = false;
             _safeNotify();
-            onStop(file); // call preview callback only once
+            onStop(finalFile);
           } catch (e) {
             log('Error auto-stopping recording: $e');
           }
@@ -325,7 +337,6 @@ class CameraStateProvider extends ChangeNotifier {
 
     try {
       log('CameraProvider: Stopping recording...');
-      // Check if camera service is still valid
       if (_cameraService.isDisposed || !_cameraService.isRecording) {
         log('CameraProvider: Camera service disposed or not recording');
         _isRecording = false;
@@ -333,63 +344,14 @@ class CameraStateProvider extends ChangeNotifier {
         return;
       }
 
-      // First stop recording in camera service
       _isRecording = false;
-      final cameraService = _cameraService;
-      final originalFile = await cameraService.stopVideoRecording();
-      File finalFile = originalFile;
-      log('CameraProvider: Recording stopped, file: ${originalFile.path}');
-
-      // Merge audio if selected
-      if (_selectedAudio != null && _selectedAudio!["url"] != null) {
-        try {
-          final audioUrl = _selectedAudio!["url"] as String;
-
-          // 1) Download / prepare audio
-          final prepared = await cameraService.prepareVideoWithAudio(
-            videoFile: originalFile,
-            audioUrl: audioUrl,
-          );
-
-          if (prepared['hasAudio'] == true && prepared['audioFile'] != null) {
-            final audioFile = prepared['audioFile'] as File;
-
-            // 2) Call native Android muxer via existing mergeVideoAndAudio()
-            final mergedFile = await cameraService.mergeVideoAndAudio(
-              videoFile: originalFile,
-              audioFile: audioFile,
-            );
-
-            // If native merge returned a file, use it; otherwise fallback to original
-            if (mergedFile.path.isNotEmpty && await mergedFile.exists()) {
-              finalFile = mergedFile;
-              log('Audio merge completed: ${finalFile.path}');
-            } else {
-              log('Merge returned invalid file, using original video');
-              finalFile = originalFile;
-            }
-          } else {
-            log('No audio prepared (download failed), using original video');
-            finalFile = originalFile;
-          }
-        } catch (e, st) {
-          log('Error merging audio, using original video: $e\n$st');
-          // Keep original file if merge fails
-          finalFile = originalFile;
-        }
-      } else {
-        log('No audio selected, using original video');
-      }
+      final originalFile = await _cameraService.stopVideoRecording();
+      final finalFile = await _processRecordedVideo(originalFile);
 
       _safeNotify();
-
-      // Stop recording provider
       await recordingProvider.stopRecording(onAutoStop: () {});
-
-      // Pass the final file (with or without merged audio) to preview
       onStop(finalFile);
 
-      // Short delay before refreshing preview
       await Future.delayed(const Duration(milliseconds: 100));
       await refreshCameraPreview();
     } catch (e, st) {
@@ -398,6 +360,37 @@ class CameraStateProvider extends ChangeNotifier {
       recordingProvider.stopRecording(onAutoStop: () {});
       rethrow;
     }
+  }
+
+  Future<File> _processRecordedVideo(File originalFile) async {
+    File finalFile = originalFile;
+
+    // Merge audio if selected
+    if (_selectedAudio != null && _selectedAudio!["url"] != null) {
+      try {
+        final audioUrl = _selectedAudio!["url"] as String;
+        final prepared = await _cameraService.prepareVideoWithAudio(
+          videoFile: originalFile,
+          audioUrl: audioUrl,
+        );
+
+        if (prepared['hasAudio'] == true && prepared['audioFile'] != null) {
+          final audioFile = prepared['audioFile'] as File;
+          final mergedFile = await _cameraService.mergeVideoAndAudio(
+            videoFile: originalFile,
+            audioFile: audioFile,
+          );
+
+          if (mergedFile.path.isNotEmpty && await mergedFile.exists()) {
+            finalFile = mergedFile;
+            log('Audio merge completed: ${finalFile.path}');
+          }
+        }
+      } catch (e, st) {
+        log('Error merging audio, using original video: $e\n$st');
+      }
+    }
+    return finalFile;
   }
 
   Future<void> res() async {

@@ -73,8 +73,8 @@ class CameraService {
       );
       _cameraController = CameraController(
         selectedCamera,
-        ResolutionPreset.low,
-        enableAudio: false,
+        ResolutionPreset.medium, // low can silently drop audio on some devices
+        enableAudio: true,
         imageFormatGroup: ImageFormatGroup.yuv420,
       );
       await _initializeWithRetry();
@@ -206,8 +206,8 @@ class CameraService {
         await _safeDisposeController();
         _cameraController = CameraController(
           description,
-          ResolutionPreset.low,
-          enableAudio: false,
+          ResolutionPreset.medium,
+          enableAudio: true,
           imageFormatGroup: ImageFormatGroup.yuv420,
         );
       }

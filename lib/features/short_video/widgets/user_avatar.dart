@@ -30,7 +30,9 @@ class UserAvatar extends StatelessWidget {
             },
             child: CircleAvatar(
               radius: 25,
-              backgroundImage: NetworkImage(profileUrl),
+              backgroundImage: profileUrl.isNotEmpty
+                  ? NetworkImage(profileUrl)
+                  : const AssetImage('assets/images/profile_dp.png') as ImageProvider,
             ),
           ),
         ),

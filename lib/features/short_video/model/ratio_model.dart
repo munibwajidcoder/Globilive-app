@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:globilive/firebase_services/providers/camera_state_provider.dart';
 import 'package:globilive/widgets/custom_snackbar.dart';
+import 'package:provider/provider.dart';
 
 class AspectRatioModal {
   static void show(BuildContext context) {
@@ -100,11 +102,8 @@ class _AspectRatioModalContent extends StatelessWidget {
   }
 
   void _applyAspectRatio(BuildContext context, Map<String, dynamic> ratio) {
-    // In a real implementation, you would:
-    // 1. Save the selected aspect ratio in the provider
-    // 2. Reinitialize camera with new aspect ratio
-    // 3. Update UI accordingly
-
+    final cameraProvider = context.read<CameraStateProvider>();
+    cameraProvider.setAspectRatio(ratio['value']);
     showSnackbar(message: 'Aspect ratio set to ${ratio['label']}');
   }
 }
